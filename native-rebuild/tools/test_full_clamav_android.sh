@@ -15,7 +15,7 @@ adb shell am instrument -w -r -e class "$tests" \
   "${test_app_id}.test/androidx.test.runner.AndroidJUnitRunner" | tee android-runtime.txt
 grep -Eq 'OK \(8 tests\)' android-runtime.txt
 ! grep -Eq 'FAILURES|INSTRUMENTATION_FAILED' android-runtime.txt
-adb shell am instrument -w -r -e class "$ipc#yaraStageDeathRetriesWithOfficialClamavAndContinuesClamavOnly,$ui#featureDescriptionsHaveCompactReadableTextInBothLanguages" \
+adb shell am instrument -w -r -e class "$ipc#yaraStageDeathRetriesWithOfficialClamavAndContinuesClamavOnly,$ui#featureDescriptionsHaveCompactReadableTextInBothLanguages,$ui#advancedScanToolsMovedAwayFromHome,$ui#footerAndAboutLiveOnlyInsideSettingsAndLanguageChangesImmediately" \
   "${test_app_id}.test/androidx.test.runner.AndroidJUnitRunner" | tee -a android-runtime.txt
-grep -Eq 'OK \(2 tests\)' android-runtime.txt
+grep -Eq 'OK \(4 tests\)' android-runtime.txt
 ! grep -Eq 'FAILURES|INSTRUMENTATION_FAILED' android-runtime.txt

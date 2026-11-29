@@ -56,6 +56,8 @@ class AutomaticDeviceScanAndroidTest {
     @Test fun appOnlyScanIsBoundedAndHonestAboutUnavailableNativeChecks() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val started = android.os.SystemClock.elapsedRealtime()
+        val signatures = com.kanaf.alrasby.engine.SignatureRepository(context).loadScanSignatures().orEmpty()
+        assertTrue("File scanning has bundled Android signatures", signatures.values.any { it.startsWith("Android.") })
         val updates = mutableListOf<AutomaticDeviceScan.Progress>()
         val result = AutomaticDeviceScan().run(
             context, includeSharedStorage = false,
@@ -82,5 +84,8 @@ class AutomaticDeviceScanAndroidTest {
         assertTrue(result.incomplete <= result.appApksAttempted)
         assertTrue(result.incompleteReasons.values.all { it <= result.incomplete })
         assertEquals("done", updates.last().phase)
+        val cancelled = AutomaticDeviceScan().run(context, includeSharedStorage = false, cancelled = { true })
+        assertEquals(AutomaticDeviceScan.StopReason.CANCELLED, cancelled.stopReason)
+        assertEquals(0, cancelled.appApksAttempted)
     }
 }

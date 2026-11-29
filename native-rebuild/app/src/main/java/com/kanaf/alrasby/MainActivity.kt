@@ -216,6 +216,12 @@ private fun KanafScreen(
         deviceScanState.result?.let { result ->
             deviceScanStatus = result.fold(
                 onSuccess = { scan ->
+                    val ending = when (scan.stopReason) {
+                        AutomaticDeviceScan.StopReason.CANCELLED -> KanafMessage("أُوقف الفحص بطلب المستخدم.", "Scan was stopped.")
+                        AutomaticDeviceScan.StopReason.TIME_LIMIT -> KanafMessage("انتهت المهلة قبل فحص كل الملفات.", "The session time limit ended the scan before all files were covered.")
+                        AutomaticDeviceScan.StopReason.COVERAGE_LIMIT -> KanafMessage("بلغ الفحص حد التغطية لهذه الجلسة.", "The session coverage limit was reached.")
+                        null -> KanafMessage.EMPTY
+                    }
                     fun failureStages(arabic: Boolean): String {
                         if (scan.workerFailureStages.isEmpty()) return ""
                         val label = if (arabic) "آخر مراحل أبلغ عنها المحرك قبل التوقف"
@@ -225,12 +231,11 @@ private fun KanafScreen(
                         }
                         return "$label: $stages.\n"
                     }
-                    val noteAr = if (scan.sharedStorageGranted)
-                        "تمت مراجعة التخزين المشترك المتاح." else
-                        "لم يُمنح الوصول للملفات المشتركة؛ فُحصت حزم التطبيقات فقط."
-                    val noteEn = if (scan.sharedStorageGranted)
-                        "Accessible shared storage was included." else
-                        "Shared files access not granted; only installed app packages were checked."
+                    val sharedNote = when {
+                        scan.sharedFilesAttempted > 0 -> KanafMessage("شمل الفحص ملفات مشتركة متاحة.", "The scan included accessible shared files.")
+                        scan.sharedStorageGranted -> KanafMessage("لم يُعالج أي ملف مشترك في هذه الجلسة.", "No shared files were processed in this session.")
+                        else -> KanafMessage("اقتصر النطاق على حزم التطبيقات.", "The scan scope was installed app packages.")
+                    }
                     val evidenceAr = scan.findings.joinToString("\n") {
                         it.source + " — " + if (it.isSignature)
                             com.kanaf.alrasby.engine.ThreatFamily.label(it.label, true) +
@@ -257,13 +262,13 @@ private fun KanafScreen(
                             "، تحذيرات بنيوية=" + scan.structuralWarnings +
                             ".\n" +
                             "فحوص المحركات المكتملة: ClamAV ${scan.clamavCompleted} · YARA-X ${scan.yaraCompleted}.\n" +
-                            (if (scan.truncated) "انتهى الفحص قبل تغطية جميع الملفات المتاحة.\n" else "") +
+                            (if (ending.ar.isNotEmpty()) ending.ar + "\n" else "") +
                             (if (scan.inventoryIssues > 0) "عناصر تعذّر حصرها: ${scan.inventoryIssues}.\n" else "") +
                             (if (scan.workerFailures > 0) "أعطال عملية المحرك: ${scan.workerFailures}.\n" else "") +
                             failureStages(true) +
                             (if (scan.yaraPaused) "توقف YARA-X بقية الجلسة بعد تعطل عملية الفحص.\n" else "") +
                             (if (scan.nativePaused) "أُوقف فحص المحركات لهذه الجلسة، واستمر فحص البصمات.\n" else "") +
-                            noteAr + "\n" +
+                            sharedNote.ar + "\n" +
                             "أسباب عدم الاكتمال وعدد الملفات لكل سبب (قد يجتمع أكثر من سبب في ملف):\n" + scan.incompleteReasons.entries.sortedByDescending { it.value }.joinToString("\n") {
                                 com.kanaf.alrasby.engine.ScanEvidenceText.reason(it.key, true) + " × " + it.value
                             } + "\n" + evidenceAr.take(2200) +
@@ -281,13 +286,13 @@ private fun KanafScreen(
                             ", archive warnings=" + scan.structuralWarnings +
                             ".\n" +
                             "Completed engine checks: ClamAV ${scan.clamavCompleted} · YARA-X ${scan.yaraCompleted}.\n" +
-                            (if (scan.truncated) "Scan ended before all accessible files were covered.\n" else "") +
+                            (if (ending.en.isNotEmpty()) ending.en + "\n" else "") +
                             (if (scan.inventoryIssues > 0) "Items that could not be listed: ${scan.inventoryIssues}.\n" else "") +
                             (if (scan.workerFailures > 0) "Scanner process failures: ${scan.workerFailures}.\n" else "") +
                             failureStages(false) +
                             (if (scan.yaraPaused) "YARA-X paused for this session after the process failed.\n" else "") +
                             (if (scan.nativePaused) "Native checks paused for this session. Hash checks continued.\n" else "") +
-                            noteEn + "\n" + "Files per incomplete reason (a file may have several reasons):\n" +
+                            sharedNote.en + "\n" + "Files per incomplete reason (a file may have several reasons):\n" +
                             scan.incompleteReasons.entries.sortedByDescending { it.value }.joinToString("\n") {
                                 com.kanaf.alrasby.engine.ScanEvidenceText.reason(it.key, false) + " × " + it.value
                             } + "\n" + evidenceEn.take(2200) +
@@ -667,10 +672,7 @@ private fun KanafScreen(
             " مدرّب على بيانات PhiUSIIL التاريخية. النتائج تقديرية وليست تأكيدًا للسلامة.",
         "Experimental offline URL model " + urlRiskModel.version +
             " loaded from historical PhiUSIIL labels. Scores are advisory, not a safety guarantee."
-    ) else KanafMessage(
-        "نموذج روابط Kanaf AI التجريبي غير مضمّن في هذا البناء.",
-        "Experimental Kanaf AI URL model is not included in this build."
-    )
+    ) else KanafMessage.EMPTY
     val aiModelStatus = KanafMessage.combine(listOf(urlAiStatus, apkAiStatus))
     val trustedFeed = remember { ProductionFeedInstaller() }
     var feedStatus by remember { mutableStateOf(KanafMessage.EMPTY) }
@@ -745,7 +747,7 @@ private fun KanafScreen(
                     try {
                         // Background updates may have replaced the database
                         // since this screen was composed. Read fresh trusted rows.
-                        val activeSignatures = runCatching { SignatureRepository(activity).load() }.getOrNull()
+                        val activeSignatures = SignatureRepository(activity).loadScanSignatures()
                         val mime = activity.contentResolver.getType(uri).orEmpty()
                         val archive = mime == "application/zip" ||
                             mime == "application/x-zip-compressed" ||
@@ -797,7 +799,11 @@ private fun KanafScreen(
                             val scanResult = HashSignatureEngine(activeSignatures).scan({
                                 activity.contentResolver.openInputStream(uri)
                             })
-                            val native = NativeScannerBridge.scan(activity, uri)
+                            val native = com.kanaf.alrasby.engine.DeviceNativeScanRecovery(
+                                com.kanaf.alrasby.engine.OfficialClamDatabase.bundled
+                            ).scan(stopped = { manualScanSession.get() != session }, observe = {}) { official, yara ->
+                                NativeScannerBridge.scan(activity, uri, official, yara)
+                            }
                             val nativeReports = listOf(
                                 EngineConsensus.Report("clamav", native.clamav),
                                 EngineConsensus.Report("yara-x", native.yaraX)

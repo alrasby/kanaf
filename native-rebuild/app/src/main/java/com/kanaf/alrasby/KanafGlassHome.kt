@@ -405,12 +405,11 @@ fun KanafGlassHome(
                             color = secondary, style = supportingDescriptionStyle
                         )
                     }
-                    val homeSections = KanafSection.entries.filter { it.id !in hiddenSections } + listOf(null, null)
-                    homeSections.chunked(3).forEachIndexed { rowIndex, row ->
+                    val homeSections = KanafSection.entries.filter { it.id !in hiddenSections } + listOf(null)
+                    homeSections.chunked(3).forEach { row ->
                         Row(Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            row.forEachIndexed { columnIndex, section ->
-                                val action = rowIndex * 3 + columnIndex - (homeSections.size - 2)
+                            row.forEach { section ->
                                 val title = when (section) {
                                     KanafSection.SCAN -> tr("الفحص", "Scan")
                                     KanafSection.LINKS -> tr("الروابط", "Links")
@@ -419,7 +418,7 @@ fun KanafGlassHome(
                                     KanafSection.PROTECTION -> tr("الحماية", "Protection")
                                     KanafSection.HISTORY -> tr("السجل", "History")
                                     KanafSection.ENGINES -> tr("المحركات", "Engines")
-                                    null -> if (action == 0) tr("خيارات الفحص", "Scan options") else tr("حماية DNS", "DNS protection")
+                                    null -> tr("حماية DNS", "DNS protection")
                                 }
                                 val symbol = when (section) {
                                     KanafSection.SCAN -> Icons.Outlined.Search
@@ -429,17 +428,17 @@ fun KanafGlassHome(
                                     KanafSection.PROTECTION -> Icons.Outlined.Warning
                                     KanafSection.HISTORY -> Icons.Outlined.DateRange
                                     KanafSection.ENGINES -> Icons.Outlined.Build
-                                    null -> if (action == 0) Icons.Outlined.Search else Icons.Outlined.Share
+                                    null -> Icons.Outlined.Share
                                 }
                                 Surface(
                                     onClick = { page = when {
-                                        section == null -> if (action == 0) SCAN_TOOLS_PAGE else 9
+                                        section == null -> 9
                                         section == KanafSection.SCAN -> SCAN_TOOLS_PAGE
                                         else -> section.page
                                     } },
                                     modifier = Modifier.weight(1f).testTag(
                                         if (section != null) "nav_" + section.id
-                                        else if (action == 0) "open_scan_tools" else "open_dns_page"),
+                                        else "open_dns_page"),
                                     shape = RoundedCornerShape(18.dp), color = card,
                                     border = androidx.compose.foundation.BorderStroke(1.dp, stroke)
                                 ) {
@@ -857,8 +856,8 @@ fun KanafGlassHome(
                             Text(tr("تحليل محلي", "Inspect locally"))
                         }
                         Text(tr(
-                            "تحليل محلي دون فتح الرابط أو إرسال بياناته. عند توافر Kanaf AI التجريبي تُعرض درجة احتمالية مبنية على نص الرابط وبيانات تاريخية، لا فحص سمعة أو ضمان سلامة.",
-                            "Local analysis without opening or uploading the URL. When experimental Kanaf AI is included, its historical URL-text score is advisory; no site reputation check or safety guarantee."
+                            "يفحص كنف بنية الرابط محليًا. يمكنك أيضًا طلب التحقق من النطاق عبر DNS.",
+                            "Kanaf inspects link structure locally. You can also request a DNS check for the domain."
                         ), color = secondary, style = supportingDescriptionStyle)
                     }
                     linkReport?.let { report ->
@@ -969,11 +968,6 @@ fun KanafGlassHome(
                                                 (urlScore * 100).toInt() + "%. Not a phishing verdict or proof of safety."
                                         ), modifier = Modifier.testTag("url_ai_score"),
                                             color = if (dark) Aqua else Teal,
-                                            style = MaterialTheme.typography.bodySmall)
-                                    } else if (urlRiskModel == null) {
-                                        Text(tr("Kanaf AI للروابط غير مفعّل في هذه النسخة.",
-                                            "Kanaf AI URL model not enabled in this build."),
-                                            color = secondary,
                                             style = MaterialTheme.typography.bodySmall)
                                     }
                                 }
@@ -1111,7 +1105,7 @@ fun KanafGlassHome(
                         ), color = secondary, style = descriptionStyle)
                     }
                 }
-                if (page == 3) {
+                if (page == 3 && canImportSignedFeed) {
                     GlassPanel(card, stroke) {
                         Text(tr("قواعد التهديدات الموقعة", "Authenticated threat database"), color = ink,
                             style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
@@ -1125,19 +1119,13 @@ fun KanafGlassHome(
                             modifier = Modifier.fillMaxWidth()) {
                             Text(tr("استيراد قاعدة موقعة", "Import signed database"))
                         }
-                        if (!canImportSignedFeed) {
-                            Text(tr(
-                                "غير مفعّل: لم يُثبّت مفتاح توقيع إنتاجي موثوق في البناء. تحديث البصمات الموقعة غير متاح.",
-                                "Disabled: no trusted production signing key is embedded in this build. Signed exact-file updates are unavailable."
-                            ), color = secondary, style = supportingDescriptionStyle)
-                        }
                         if (signedFeedStatus.isNotBlank()) {
                             Text(signedFeedStatus, color = secondary, style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }
                 if (page == 5) {
-                    GlassPanel(card, stroke) {
+                    if (aiModelStatus.isNotBlank()) GlassPanel(card, stroke) {
                         Text(tr("Kanaf AI — تحليل محلي", "Kanaf AI — on-device analysis"),
                             color = ink, style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold)
@@ -1285,8 +1273,8 @@ fun KanafGlassHome(
                         Text(tr("حول كنف", "About Kanaf"), color = ink,
                             style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                         Text(tr(
-                            "كنف — استوديو الأمان والخصوصية. يقدّم فحصًا محليًا وتحليل روابط ومراجعة تطبيقات وخزنة مشفرة. هذه نسخة تطويرية؛ لا تضمن خلو الجهاز من البرمجيات الخبيثة.",
-                            "Kanaf Security & Privacy Studio provides local file and link inspection, app review and an encrypted vault. This is a development build; it does not certify a device is malware-free."
+                            "كنف يوفّر فحص الملفات محليًا وتحليل الروابط ومراجعة التطبيقات وخزنة مشفرة.",
+                            "Kanaf provides local file scanning, link inspection, app review and an encrypted vault."
                         ), color = secondary, style = descriptionStyle)
                         Spacer(Modifier.height(8.dp))
                         Text(tr(
@@ -1543,12 +1531,6 @@ fun KanafGlassHome(
                     color = ink,
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
-                    textAlign = TextAlign.Center
-                )
-                Text(
-                    tr("نسخة اختبارية · فحص الجهاز بطلب المستخدم", "Preview build · on-demand device scanning"),
-                    modifier = Modifier.fillMaxWidth(),
-                    color = secondary, style = MaterialTheme.typography.labelSmall,
                     textAlign = TextAlign.Center
                 )
                 }

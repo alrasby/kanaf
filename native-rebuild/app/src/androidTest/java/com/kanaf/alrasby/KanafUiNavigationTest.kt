@@ -33,8 +33,10 @@ class KanafUiNavigationTest {
         rule.onNodeWithTag("settings_button").performClick()
         rule.onNodeWithTag("lang_en").performScrollTo().performClick()
         rule.onNodeWithText("Language & display").assertExists()
-        rule.onNodeWithText("Kanaf AI — on-device analysis").assertExists()
-        rule.onNodeWithTag("kanaf_ai_status").assertExists()
+        if (BuildConfig.KANAF_MODEL_PUBLIC_KEY_BASE64.isBlank() &&
+            BuildConfig.KANAF_URL_MODEL_PUBLIC_KEY_BASE64.isBlank()) {
+            rule.onNodeWithTag("kanaf_ai_status").assertDoesNotExist()
+        }
         rule.onNodeWithText("About Kanaf").assertExists()
         rule.onNodeWithText("Made with ❤️ By NabdhServ.Net").assertExists()
         rule.onNodeWithTag("lang_ar").performScrollTo().performClick()
@@ -107,7 +109,8 @@ class KanafUiNavigationTest {
 
     @Test fun advancedScanToolsMovedAwayFromHome() {
         rule.onNodeWithTag("home_native_engines_test").assertDoesNotExist()
-        rule.onNodeWithTag("open_scan_tools").performClick()
+        rule.onNodeWithTag("open_scan_tools").assertDoesNotExist()
+        rule.onNodeWithTag("nav_scan").performClick()
         rule.onNodeWithTag("home_native_engines_test").assertExists()
         rule.onNodeWithTag("manual_file_scan").assertExists()
         rule.onNodeWithTag("request_storage_scan_access").assertExists()

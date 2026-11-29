@@ -75,6 +75,13 @@ class SignatureRepository(private val context: Context) {
 
     fun load(): Map<String, String> = loadSnapshot().rows
 
+    internal fun loadScanSignatures(): Map<String, String>? {
+        val feed = runCatching { loadSnapshot() }.getOrNull()
+        if (feed != null && feed.version > 1L) return feed.rows
+        val bundled = runCatching { NativeScannerBridge.bundledExactSignatures(context) }.getOrNull()
+        return if (bundled == null) feed?.rows else feed?.rows.orEmpty() + bundled
+    }
+
     internal fun loadSnapshot(): Snapshot {
         val minimum = BuildConfig.KANAF_SIGNATURE_MIN_VERSION
         if (minimum > 0L) {

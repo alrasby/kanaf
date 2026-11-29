@@ -18,6 +18,7 @@ import java.util.ArrayDeque
  * even with All files access. Results NEVER claim full malware-free status.
  */
 class AutomaticDeviceScan {
+    enum class StopReason { CANCELLED, TIME_LIMIT, COVERAGE_LIMIT }
     data class Finding(val source: String, val label: String, val isSignature: Boolean)
     data class Progress(
         val attempted: Int, val applications: Int, val phase: String,
@@ -40,7 +41,8 @@ class AutomaticDeviceScan {
         val workerFailureStages: List<String> = emptyList(),
         val yaraPaused: Boolean = false,
         val clamavCompleted: Int = 0,
-        val yaraCompleted: Int = 0
+        val yaraCompleted: Int = 0,
+        val stopReason: StopReason? = null
     )
 
     companion object {
@@ -97,13 +99,7 @@ class AutomaticDeviceScan {
         }.getOrNull()
         val packages = applications.orEmpty().sortedBy { it.packageName }
         progress(Progress(0, packages.size, "apps"))
-        val feed = runCatching { SignatureRepository(context).loadSnapshot() }.getOrNull()
-        val bundled = if ((feed?.version ?: 0L) <= 1L)
-            runCatching { NativeScannerBridge.bundledExactSignatures(context) }.getOrNull() else null
-        val signatures = when {
-            bundled != null -> feed?.rows.orEmpty() + bundled
-            else -> feed?.rows
-        }
+        val signatures = SignatureRepository(context).loadScanSignatures()
         val hashEngine = HashSignatureEngine(signatures,
             StreamScanner(maxBytes = limits.hashBytes,
                 maxDurationNanos = 25_000_000_000L,
@@ -337,16 +333,21 @@ class AutomaticDeviceScan {
                 }
             }
         }
-        if (cancelled() || stopped()) truncated = true
+        val stopReason = when {
+            cancelled() || Thread.currentThread().isInterrupted -> StopReason.CANCELLED
+            SystemClock.elapsedRealtime() - start > limits.durationMs -> StopReason.TIME_LIMIT
+            truncated -> StopReason.COVERAGE_LIMIT
+            else -> null
+        }
         notifyProgress("done")
         return Report(
             packages.size, apkAttempted, sharedAttempted, hashed, nativeChecked,
-            matched, incomplete, structuralWarnings, truncated,
+            matched, incomplete, structuralWarnings, stopReason != null,
             canReadShared, signatures != null, findings,
             storedApksAttempted, allocation.installedReserved, allocation.sharedReserved,
             incompleteReasons.toMap(), testSamples, inventoryIssues, recovery.failures,
             recovery.mode == DeviceNativeScanRecovery.Mode.PAUSED, failureStages.toList(),
-            recovery.yaraPaused, clamavCompleted, yaraCompleted
+            recovery.yaraPaused, clamavCompleted, yaraCompleted, stopReason
         )
     }
 }

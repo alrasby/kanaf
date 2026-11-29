@@ -153,7 +153,9 @@ android {
                 val deviceScanTest = providers.gradleProperty("kanafDeviceScanTest").orNull == "true"
                 val engineRecoveryTest = providers.gradleProperty("kanafEngineRecoveryTest").orNull == "true"
                 val typographyTest = providers.gradleProperty("kanafTypographyTest").orNull == "true"
+                val betaCandidate = providers.gradleProperty("kanafBetaCandidate").orNull == "true"
                 applicationIdSuffix = when {
+                    betaCandidate -> ".beta"
                     typographyTest -> ".fulltest.typography"
                     engineRecoveryTest -> ".fulltest.enginerecovery"
                     deviceScanTest -> ".fulltest.devicescan"
@@ -162,13 +164,14 @@ android {
                     else -> ".fulltest"
                 }
                 manifestPlaceholders["kanafAppLabel"] = when {
+                    betaCandidate -> "Kanaf Beta"
                     typographyTest -> "Kanaf UI Test"
                     engineRecoveryTest -> "Kanaf Engine Test"
                     deviceScanTest -> "Kanaf Scan Test"
                     coverageTest -> "Kanaf Coverage Test"
                     else -> "Kanaf Test"
                 }
-                versionNameSuffix = "-full-clamav-test"
+                versionNameSuffix = if (betaCandidate) "-beta" else "-full-clamav-test"
             }
         }
         getByName("release") {
