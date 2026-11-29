@@ -88,8 +88,24 @@ case "$action" in
       --apk "app/build/outputs/apk/release/app-release.apk" \
       --aab "app/build/outputs/bundle/release/app-release.aab"
     ;;
+  verify-channel-identity)
+    [[ "$#" -eq 3 ]] || { echo "Usage: $0 verify-channel-identity DIRECT.apk PLAY-DELIVERED.apk" >&2; exit 2; }
+    : "${KANAF_APP_SIGNING_CERT_SHA256:?pinned public app signer SHA-256 is required}"
+    tools="${ANDROID_HOME:?set trusted Android SDK}/build-tools/35.0.0"
+    expected="${KANAF_APP_SIGNING_CERT_SHA256,,}"
+    [[ "$expected" =~ ^[0-9a-f]{64}$ ]] || { echo "Invalid public signer digest" >&2; exit 2; }
+    for apk in "$2" "$3"; do
+      package_listing="$("$tools/aapt2" dump badging "$apk")"
+      grep -Fq "package: name='com.kanaf.alrasby'" <<< "$package_listing" ||
+        { echo "Unexpected Kanaf application ID: $apk" >&2; exit 2; }
+      verification="$("$tools/apksigner" verify --min-sdk-version 26 --print-certs "$apk")"
+      cert="$(awk -F': ' '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print tolower($2)}' <<< "$verification")"
+      [[ "$cert" = "$expected" ]] || { echo "Signing identity mismatch: $apk" >&2; exit 2; }
+    done
+    echo "Both APKs use the pinned Kanaf application ID and app signing certificate."
+    ;;
   *)
-    echo "Usage: tools/build_approved_release.sh [status|build|verify]" >&2
+    echo "Usage: tools/build_approved_release.sh [status|build|verify|verify-channel-identity]" >&2
     exit 2
     ;;
 esac

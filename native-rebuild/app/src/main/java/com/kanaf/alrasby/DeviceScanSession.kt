@@ -114,6 +114,7 @@ internal fun DeviceScanSession.Interruption.description(): KanafMessage {
         "inventory" -> "حصر التطبيقات"
         "apps" -> "التطبيقات المثبتة"
         "files" -> "الملفات المشتركة"
+        "deep" -> "الفحص المعمّق"
         "done" -> "حفظ النتيجة"
         else -> "غير معروفة"
     }
@@ -121,6 +122,7 @@ internal fun DeviceScanSession.Interruption.description(): KanafMessage {
         "inventory" -> "listing installed apps"
         "apps" -> "installed apps"
         "files" -> "shared files"
+        "deep" -> "deep inspection"
         "done" -> "saving the result"
         else -> "unknown"
     }

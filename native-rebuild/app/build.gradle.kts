@@ -55,8 +55,8 @@ android {
         applicationId = "com.kanaf.alrasby"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = providers.gradleProperty("kanafReleaseVersionCode").orNull?.toInt() ?: 1
+        versionName = providers.gradleProperty("kanafReleaseVersionName").orNull ?: "1.0"
         // Community behavior is unchanged unless the explicit Play flag is passed.
         val playDns = providers.gradleProperty("kanafPlayDnsSecurityOnly")
             .orNull?.also { require(it == "true" || it == "false") {
@@ -154,7 +154,9 @@ android {
                 val engineRecoveryTest = providers.gradleProperty("kanafEngineRecoveryTest").orNull == "true"
                 val typographyTest = providers.gradleProperty("kanafTypographyTest").orNull == "true"
                 val betaCandidate = providers.gradleProperty("kanafBetaCandidate").orNull == "true"
+                val preinstallTest = providers.gradleProperty("kanafPreinstallTest").orNull == "true"
                 applicationIdSuffix = when {
+                    preinstallTest -> ".beta.preinstall"
                     betaCandidate -> ".beta"
                     typographyTest -> ".fulltest.typography"
                     engineRecoveryTest -> ".fulltest.enginerecovery"
@@ -164,6 +166,7 @@ android {
                     else -> ".fulltest"
                 }
                 manifestPlaceholders["kanafAppLabel"] = when {
+                    preinstallTest -> "Kanaf Beta"
                     betaCandidate -> "Kanaf Beta"
                     typographyTest -> "Kanaf UI Test"
                     engineRecoveryTest -> "Kanaf Engine Test"
@@ -171,7 +174,7 @@ android {
                     coverageTest -> "Kanaf Coverage Test"
                     else -> "Kanaf Test"
                 }
-                versionNameSuffix = if (betaCandidate) "-beta" else "-full-clamav-test"
+                versionNameSuffix = if (betaCandidate || preinstallTest) "-beta" else "-full-clamav-test"
             }
         }
         getByName("release") {
@@ -212,6 +215,10 @@ val verifyKanafProductionInputs = tasks.register("verifyKanafProductionInputs") 
             block("direct-distribution-must-not-impersonate-play")
         if (officialClamAssets == null)
             block("missing-official-clamav-databases")
+        if ((property("kanafReleaseVersionCode").toIntOrNull() ?: 0) !in 1..2_100_000_000 ||
+            property("kanafReleaseVersionName").isBlank()) {
+            block("missing-or-invalid-release-version")
+        }
         fun sha(bytes: ByteArray): String =
             MessageDigest.getInstance("SHA-256").digest(bytes)
                 .joinToString("") { "%02x".format(it.toInt() and 255) }

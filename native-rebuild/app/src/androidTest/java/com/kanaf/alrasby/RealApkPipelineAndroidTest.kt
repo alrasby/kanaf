@@ -3,6 +3,7 @@ package com.kanaf.alrasby
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.kanaf.alrasby.engine.ApkStructureInspector
+import com.kanaf.alrasby.engine.ApkPreinstallReview
 import com.kanaf.alrasby.engine.DexHeaderInspector
 import com.kanaf.alrasby.engine.ExperimentalApkStructureModel
 import com.kanaf.alrasby.engine.ThreatFeatureVector
@@ -11,6 +12,7 @@ import com.kanaf.alrasby.engine.ZipInspector
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.FileInputStream
+import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.junit.Assert.*
@@ -23,6 +25,15 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class RealApkPipelineAndroidTest {
+    @Test fun reviewReadsRealApkSignerAndComparesWithInstalledPackage() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val result = ApkPreinstallReview.inspectApk(context, File(context.applicationInfo.sourceDir))
+        val review = (result as ApkPreinstallReview.Result.Reviewed).review
+        assertEquals(context.packageName, review.packageName)
+        assertTrue(review.candidate.certificates.single().matches(Regex("[0-9a-f]{64}")))
+        assertEquals(review.candidate, review.installed)
+        assertTrue(review.candidate.permissions.contains(android.Manifest.permission.INTERNET))
+    }
     @Test fun installedApkPassesAllThreeParsersAndOnDevicePilot() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val path = context.applicationInfo.sourceDir

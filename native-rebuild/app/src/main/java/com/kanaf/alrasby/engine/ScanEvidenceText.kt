@@ -54,6 +54,8 @@ object ScanEvidenceText {
         "apk-structure-cancelled", "apk-structure-time-limit" ->
             if (arabic) "توقف تحليل بنية APK قبل اكتماله" else "APK structure analysis stopped before completion"
         "file-changed-between-engines" -> if (arabic) "تغير الملف بين قراءات المحركات؛ أعد الفحص" else "File changed between engine reads; rescan"
+        "apk-metadata-unavailable" -> if (arabic) "تعذّرت قراءة بيانات حزمة APK" else "APK package metadata unavailable"
+        "apk-signer-unavailable" -> if (arabic) "تعذّر استخراج شهادة توقيع APK" else "APK signing certificate unavailable"
         "copy-size-limit" -> if (arabic) "حجم الملف يتجاوز الحد المتاح لمحركات الفحص" else "File exceeds the input limit of the available scanners"
         "yara-input-size-limit" -> if (arabic) "حجم الملف يتجاوز حد YARA-X البالغ 64 ميبيبايت" else "File exceeds the 64 MiB YARA-X input limit"
         "time-limit", "copy-time-limit" -> if (arabic) "انتهت المهلة المحددة للفحص" else "Scan deadline exceeded"

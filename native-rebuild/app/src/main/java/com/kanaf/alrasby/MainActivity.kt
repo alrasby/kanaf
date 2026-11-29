@@ -60,6 +60,7 @@ import com.kanaf.alrasby.engine.NativeScannerBridge
 import com.kanaf.alrasby.engine.SignatureRepository
 import com.kanaf.alrasby.engine.DexHeaderInspector
 import com.kanaf.alrasby.engine.ApkStructureInspector
+import com.kanaf.alrasby.engine.ApkPreinstallReview
 import com.kanaf.alrasby.engine.ZipInspector
 import com.kanaf.alrasby.engine.LinkInspector
 import com.kanaf.alrasby.engine.EncryptedVault
@@ -82,6 +83,7 @@ class MainActivity : ComponentActivity() {
         if (from?.action != Intent.ACTION_SEND) return@runCatching null
         @Suppress("DEPRECATION")
         val uri = from.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+            ?: from.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
         uri?.takeIf { it.scheme == "content" }
     }.getOrNull()
 
@@ -111,6 +113,41 @@ class MainActivity : ComponentActivity() {
         incomingSharedFile = extractSharedFile(intent)
         shareRequest++
     }
+}
+
+private fun apkPreinstallMessage(result: ApkPreinstallReview.Result): KanafMessage {
+    if (result is ApkPreinstallReview.Result.Unavailable) return KanafMessage(
+        "مراجعة APK قبل التثبيت: " + ScanEvidenceText.reason(result.reason, true),
+        "APK pre-install review: " + ScanEvidenceText.reason(result.reason, false)
+    )
+    val review = (result as ApkPreinstallReview.Result.Reviewed).review
+    fun describe(arabic: Boolean): String {
+        fun tr(ar: String, en: String) = if (arabic) ar else en
+        val candidate = review.candidate
+        val installed = review.installed
+        val sensitive = com.kanaf.alrasby.engine.PrivacyAudit.requestedLabels(candidate.permissions, arabic)
+        return buildList {
+            add(tr("مراجعة APK قبل التثبيت", "APK pre-install review"))
+            add(tr("الحزمة", "Package") + " ${review.packageName} · " +
+                tr("رقم الإصدار", "Version code") + " ${candidate.version}")
+            add(tr("بصمات SHA-256 لشهادات التوقيع", "Signing certificate SHA-256 fingerprints"))
+            addAll(candidate.certificates.sorted())
+            add(tr("عدد الأذونات المطلوبة", "Requested permissions") + " ${candidate.permissions.size}")
+            if (sensitive.isNotEmpty()) add(tr("أذونات حساسة مطلوبة", "Requested sensitive permissions") +
+                "\n" + sensitive.joinToString(" · "))
+            if (installed != null) {
+                add(tr("رقم الإصدار المثبت", "Installed version code") + " ${installed.version}")
+                add(if (candidate.certificates == installed.certificates)
+                    tr("شهادات التوقيع مطابقة للنسخة المثبتة.", "Signing certificates match the installed version.")
+                else tr("تختلف شهادات التوقيع عن النسخة المثبتة. تحقّق من مصدر التحديث.",
+                    "Signing certificates differ from the installed version. Verify the update source."))
+                val added = (candidate.permissions - installed.permissions).sorted()
+                add(tr("عدد الأذونات المضافة", "New permissions") + " ${added.size}")
+                addAll(added.take(12))
+            } else add(tr("لا تتوفر نسخة مثبتة قابلة للمقارنة.", "No installed version is available for comparison."))
+        }.joinToString("\n")
+    }
+    return KanafMessage(describe(true), describe(false))
 }
 
 @Composable
@@ -179,6 +216,8 @@ private fun KanafScreen(
                 "Available apps: ${progress.applications} · APKs started: ${progress.appApks}")
             "files" -> localized("الملفات المشتركة: ${progress.sharedFiles}",
                 "Shared files: ${progress.sharedFiles}")
+            "deep" -> localized("فحص معمّق بالمحركات · الملفات المرسلة ${progress.nativeAttempted}",
+                "Deep inspection · Files submitted ${progress.nativeAttempted}")
             "done" -> localized("جارٍ إعداد التقرير…", "Preparing the report…")
             else -> ""
         }
@@ -753,7 +792,15 @@ private fun KanafScreen(
                             mime == "application/x-zip-compressed" ||
                             mime == "application/vnd.android.package-archive"
                         val apk = mime == "application/vnd.android.package-archive" ||
-                            uri.lastPathSegment.orEmpty().substringBefore('?').endsWith(".apk", ignoreCase = true)
+                            uri.lastPathSegment.orEmpty().endsWith(".apk", ignoreCase = true) ||
+                            runCatching {
+                                val column = android.provider.OpenableColumns.DISPLAY_NAME
+                                activity.contentResolver.query(uri, arrayOf(column), null, null, null)?.use { cursor ->
+                                    val index = cursor.getColumnIndex(column)
+                                    index >= 0 && cursor.moveToFirst() &&
+                                        cursor.getString(index).orEmpty().endsWith(".apk", ignoreCase = true)
+                                } ?: false
+                            }.getOrDefault(false)
                         var apkEvidence: ApkStructureInspector.Result? = null
                         val apkNote = if (apk) {
                             activity.contentResolver.openInputStream(uri)?.use { stream ->
@@ -813,6 +860,18 @@ private fun KanafScreen(
                                 setOf("kanaf-sha256", "clamav", "yara-x")
                             )
                             val snapshotConflict = ScanEvidenceText.hasConflict(consensus)
+                            val preinstallNote = if (apk && !snapshotConflict) {
+                                val hash = when (scanResult) {
+                                    is AntivirusEngine.Verdict.Detected -> scanResult.sha256
+                                    is AntivirusEngine.Verdict.NoKnownMatch -> scanResult.sha256
+                                    is AntivirusEngine.Verdict.Incomplete -> null
+                                }
+                                hash?.let {
+                                    apkPreinstallMessage(ApkPreinstallReview.read(activity, uri, it) {
+                                        manualScanSession.get() != session
+                                    })
+                                } ?: KanafMessage.EMPTY
+                            } else KanafMessage.EMPTY
                             val nativeNote = KanafMessage(
                                 listOf(
                                     "نتائج كل محرك للملف. تُحسب البصمة المشتركة بين المحركات مصدرًا واحدًا.",
@@ -944,7 +1003,7 @@ private fun KanafScreen(
                                 )
                             } ?: KanafMessage.EMPTY
                             KanafMessage.combine(listOf(
-                                decisionNote, assessmentNote, consensusNote,
+                                decisionNote, preinstallNote, assessmentNote, consensusNote,
                                 nativeNote, aiNote, verdict, apkNote, dexNote, zipNote
                             ))
                         }

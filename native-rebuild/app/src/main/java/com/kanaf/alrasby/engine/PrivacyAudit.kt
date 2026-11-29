@@ -20,6 +20,8 @@ object PrivacyAudit {
         "android.permission.SYSTEM_ALERT_WINDOW" to ("طلب ظهور فوق التطبيقات" to "Overlay requested")
     )
     fun isSensitive(name: String) = name in sensitive
+    fun requestedLabels(names: Set<String>, arabic: Boolean): List<String> =
+        names.sorted().mapNotNull { name -> sensitive[name]?.let { if (arabic) it.first else it.second } }
     fun describe(items: List<Permission>, arabic: Boolean): String = items.filter { isSensitive(it.name) }
         .joinToString("\n") { permission ->
             val title = sensitive.getValue(permission.name)

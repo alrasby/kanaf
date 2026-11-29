@@ -29,6 +29,8 @@ VALUE_ENV = (
     "ORG_GRADLE_PROJECT_kanafModelPublicKeyBase64",
     "ORG_GRADLE_PROJECT_kanafNativeClamRuleSha256",
     "ORG_GRADLE_PROJECT_kanafNativeYaraRuleSha256",
+    "ORG_GRADLE_PROJECT_kanafReleaseVersionCode",
+    "ORG_GRADLE_PROJECT_kanafReleaseVersionName",
 )
 
 

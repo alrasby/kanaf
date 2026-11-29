@@ -19,10 +19,14 @@ import java.util.ArrayDeque
  */
 class AutomaticDeviceScan {
     enum class StopReason { CANCELLED, TIME_LIMIT, COVERAGE_LIMIT }
+    private data class NativeCandidate(
+        val file: File, val display: String, val installed: Boolean,
+        val hashVerdict: AntivirusEngine.Verdict, val issues: MutableSet<String>
+    )
     data class Finding(val source: String, val label: String, val isSignature: Boolean)
     data class Progress(
         val attempted: Int, val applications: Int, val phase: String,
-        val appApks: Int = 0, val sharedFiles: Int = 0
+        val appApks: Int = 0, val sharedFiles: Int = 0, val nativeAttempted: Int = 0
     )
     data class Report(
         val installedApps: Int, val appApksAttempted: Int,
@@ -108,6 +112,9 @@ class AutomaticDeviceScan {
         var sharedAttempted = 0
         var hashed = 0
         var nativeChecked = 0
+        var nativeInstalledAttempts = 0
+        var nativeSharedAttempts = 0
+        val pending = ArrayList<NativeCandidate>(limits.nativeChecks)
         var clamavCompleted = 0
         var yaraCompleted = 0
         val recovery = DeviceNativeScanRecovery(OfficialClamDatabase.bundled)
@@ -136,38 +143,22 @@ class AutomaticDeviceScan {
                 notifiedAt = attempted
                 notifiedTime = now
                 notifiedPhase = phase
-                progress(Progress(attempted, packages.size, phase, apkAttempted, sharedAttempted))
+                progress(Progress(attempted, packages.size, phase, apkAttempted, sharedAttempted, nativeChecked))
             }
         }
 
-        fun record(file: File, display: String, installedApp: Boolean, isSplit: Boolean,
-                   issues: MutableSet<String>) {
-            val apk = installedApp || file.name.endsWith(".apk", ignoreCase = true)
-            val archived = apk || file.name.endsWith(".zip", ignoreCase = true)
-            if (stopped()) { truncated = true; issues.add("scan-stopped"); return }
-            if (!file.isFile || !file.canRead() || file.length() <= 0 ||
-                file.length() > limits.hashBytes) {
-                issues.add("file-unreadable-empty-or-size-limit")
-                return
-            }
-            // All three engines must describe the same immutable file snapshot.
-            // The SHA-256 adapter reads first; native JNI copies a second time.
-            // A changed input invalidates an apparent detection rather than
-            // silently treating two different versions as one malicious file.
-            val hashVerdict = hashEngine.scan({ file.inputStream() }, ::stopped)
-            if (hashVerdict is AntivirusEngine.Verdict.NoKnownMatch ||
-                hashVerdict is AntivirusEngine.Verdict.Detected) {
-                hashed++ // Number of successfully computed SHA-256 hashes.
-            }
+        fun complete(candidate: NativeCandidate, unavailable: String? = null) {
+            val (file, display, _, hashVerdict, issues) = candidate
             val skip = when {
                 stopped() -> "scan-stopped"
                 recovery.mode == DeviceNativeScanRecovery.Mode.PAUSED -> "native-paused-after-worker-failures"
-                file.length() > NativeScannerBridge.inputLimit -> "copy-size-limit"
-                !allocation.reserve(installedApp, archived) -> "native-budget-limit"
-                else -> null
+                else -> unavailable
             }
             val native = if (skip == null) {
                 nativeChecked++
+                if (candidate.installed) nativeInstalledAttempts++ else nativeSharedAttempts++
+                progress(Progress(apkAttempted + sharedAttempted, packages.size, "deep",
+                    apkAttempted, sharedAttempted, nativeChecked))
                 recovery.scan(::stopped, observe = { report ->
                     report.interruptedStage?.let(failureStages::add)
                 }) { allowOfficial, allowYara ->
@@ -210,6 +201,27 @@ class AutomaticDeviceScan {
                     }
                 }
             }
+        }
+
+        fun record(file: File, display: String, installedApp: Boolean, isSplit: Boolean,
+                   issues: MutableSet<String>): NativeCandidate? {
+            val apk = installedApp || file.name.endsWith(".apk", ignoreCase = true)
+            val archived = apk || file.name.endsWith(".zip", ignoreCase = true)
+            if (stopped()) { truncated = true; issues.add("scan-stopped"); return null }
+            if (!file.isFile || !file.canRead() || file.length() <= 0 ||
+                file.length() > limits.hashBytes) {
+                issues.add("file-unreadable-empty-or-size-limit")
+                return null
+            }
+            // All three engines must describe the same immutable file snapshot.
+            // The SHA-256 adapter reads first; native JNI copies a second time.
+            // A changed input invalidates an apparent detection rather than
+            // silently treating two different versions as one malicious file.
+            val hashVerdict = hashEngine.scan({ file.inputStream() }, ::stopped)
+            if (hashVerdict is AntivirusEngine.Verdict.NoKnownMatch ||
+                hashVerdict is AntivirusEngine.Verdict.Detected) {
+                hashed++ // Number of successfully computed SHA-256 hashes.
+            }
             if (apk && file.length() <= 32L * 1024 * 1024 && !stopped()) {
                 when (val parsed = runCatching {
                     file.inputStream().use { apkInspector.inspect(it, requireDex = !isSplit, ::stopped) }
@@ -225,21 +237,36 @@ class AutomaticDeviceScan {
                     null -> issues.add("apk-structure-incomplete")
                 }
             }
+            val candidate = NativeCandidate(file, display, installedApp, hashVerdict, issues)
+            val unavailable = when {
+                file.length() > NativeScannerBridge.inputLimit -> "copy-size-limit"
+                !allocation.reserve(installedApp, archived) -> "native-budget-limit"
+                else -> null
+            }
+            if (unavailable == null) return candidate
+            complete(candidate, unavailable)
+            return null
         }
 
-        fun recordOrCountFailure(file: File, display: String, installedApp: Boolean, isSplit: Boolean = false) {
-            val issues = linkedSetOf<String>()
-            try {
-                record(file, display, installedApp, isSplit, issues)
-            } catch (_: java.io.IOException) {
-                issues.add("file-read-failed")
-            } catch (_: SecurityException) {
-                issues.add("file-read-failed")
-            }
+        fun countIssues(issues: Set<String>) {
             if (issues.isNotEmpty()) {
                 incomplete++
                 issues.forEach(::reason)
             }
+        }
+
+        fun recordOrCountFailure(file: File, display: String, installedApp: Boolean, isSplit: Boolean = false) {
+            val issues = linkedSetOf<String>()
+            val candidate = try {
+                record(file, display, installedApp, isSplit, issues)
+            } catch (_: java.io.IOException) {
+                issues.add("file-read-failed")
+                null
+            } catch (_: SecurityException) {
+                issues.add("file-read-failed")
+                null
+            }
+            if (candidate == null) countIssues(issues) else pending.add(candidate)
         }
 
         for (app in packages) {
@@ -333,6 +360,19 @@ class AutomaticDeviceScan {
                 }
             }
         }
+        if (pending.isNotEmpty() && !stopped()) notifyProgress("deep")
+        // Run stored APKs and ZIPs first within the existing allocation. The
+        // first pass covers both storage areas before any native work starts.
+        pending.sortedBy { candidate ->
+            when {
+                candidate.installed -> 1
+                candidate.file.extension.equals("apk", true) || candidate.file.extension.equals("zip", true) -> 0
+                else -> 2
+            }
+        }.forEach { candidate ->
+            complete(candidate)
+            countIssues(candidate.issues)
+        }
         val stopReason = when {
             cancelled() || Thread.currentThread().isInterrupted -> StopReason.CANCELLED
             SystemClock.elapsedRealtime() - start > limits.durationMs -> StopReason.TIME_LIMIT
@@ -344,7 +384,7 @@ class AutomaticDeviceScan {
             packages.size, apkAttempted, sharedAttempted, hashed, nativeChecked,
             matched, incomplete, structuralWarnings, stopReason != null,
             canReadShared, signatures != null, findings,
-            storedApksAttempted, allocation.installedReserved, allocation.sharedReserved,
+            storedApksAttempted, nativeInstalledAttempts, nativeSharedAttempts,
             incompleteReasons.toMap(), testSamples, inventoryIssues, recovery.failures,
             recovery.mode == DeviceNativeScanRecovery.Mode.PAUSED, failureStages.toList(),
             recovery.yaraPaused, clamavCompleted, yaraCompleted, stopReason

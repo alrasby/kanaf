@@ -7,6 +7,7 @@ or key generation is performed here.
 from __future__ import annotations
 
 import argparse
+import json
 import base64
 import hashlib
 import re
@@ -40,6 +41,29 @@ def check_database(data: bytes) -> None:
             raise ValueError("signature record count exceeded")
     if not seen:
         raise ValueError("no usable signature rows")
+
+
+def export_bundled_android_feed(assets: Path, destination: Path) -> int:
+    """Export the immutable, licensed Android hash list for publisher review."""
+    source = (assets / "production_clamav.hsb").read_bytes()
+    manifest = json.loads((assets / "native_rules_provenance.json").read_text(encoding="utf-8"))
+    if hashlib.sha256(source).hexdigest() != manifest["assets"]["production_clamav.hsb"]:
+        raise ValueError("bundled rules digest does not match provenance")
+    rows = {}
+    for row in source.splitlines():
+        parts = row.split(b":")
+        if len(parts) != 4 or parts[1] != b"*" or parts[3] != b"73" or not parts[2].startswith(b"Android."):
+            raise ValueError("unexpected Android hash rule format")
+        if parts[0] in rows:
+            raise ValueError("duplicate Android hash")
+        rows[parts[0]] = parts[2]
+    if len(rows) != manifest["android_exact_hashes"]:
+        raise ValueError("Android rule count does not match provenance")
+    result = b"".join(digest + b"\t" + label + b"\n" for digest, label in sorted(rows.items()))
+    check_database(result)
+    with destination.open("xb") as output:
+        output.write(result)
+    return len(rows)
 
 
 def signed_payload(version: int, digest: str) -> bytes:
@@ -117,14 +141,20 @@ def main() -> int:
     verify = subs.add_parser("verify", help="Validate a Kanaf v1 signed ZIP")
     verify.add_argument("--zip", required=True, type=Path)
     verify.add_argument("--public-key", required=True, type=Path)
+    export = subs.add_parser("export-bundled", help="Export reviewed bundled Android hashes for publisher signing")
+    export.add_argument("--output", required=True, type=Path)
     args = p.parse_args()
     try:
         if args.mode == "sign":
             create_feed(args.database, args.private_key, args.version, args.output)
             print("Generated Kanaf v1 signed feed:", args.output)
-        else:
+        elif args.mode == "verify":
             version, digest = verify_feed(args.zip, args.public_key)
             print(f"Verified signed feed version={version} sha256={digest}")
+        else:
+            assets = Path(__file__).resolve().parents[1] / "app/src/main/assets"
+            count = export_bundled_android_feed(assets, args.output)
+            print(f"Exported {count} Android fingerprints for publisher review and signing.")
         return 0
     except (OSError, ValueError, zipfile.BadZipFile) as error:
         print("ERROR: " + str(error), file=sys.stderr)
