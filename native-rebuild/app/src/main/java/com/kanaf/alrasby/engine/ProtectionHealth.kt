@@ -16,9 +16,13 @@ object ProtectionHealth {
     fun checkedUpdates(context: Context) {
         prefs(context).edit().putLong("last_update_check", System.currentTimeMillis()).apply()
     }
+    fun recordDomainUpdate(context: Context) {
+        prefs(context).edit().putLong("last_domain_update", System.currentTimeMillis()).apply()
+    }
+    fun signedUpdatesConfigured() = ThreatRuleUpdater().availability().configured || DnsThreatFeed.configured
     fun autoUpdateEnabled(context: Context) = prefs(context).getBoolean("auto_update", false)
     fun setAutoUpdate(context: Context, enabled: Boolean) {
-        check(!enabled || ThreatRuleUpdater().availability().configured)
+        check(!enabled || signedUpdatesConfigured())
         check(prefs(context).edit().putBoolean("auto_update", enabled).commit())
         if (enabled) WorkManager.getInstance(context).enqueueUniquePeriodicWork(
             "kanaf-signed-rule-updates", ExistingPeriodicWorkPolicy.UPDATE,
@@ -36,6 +40,7 @@ object ProtectionHealth {
                 .format(java.util.Date(it))
         } ?: tr("لم يُسجل بعد", "Not recorded")
         val repo = runCatching { SignatureRepository(context).status() }.getOrNull()
+        val domains = DnsThreatFeed.current(context)
         val notifications = Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         val diagnostics = if (includeDiagnostics) "\n" + listOf(
             "Signed feed SHA-256: " + (repo?.sha256 ?: "unavailable"),
@@ -51,6 +56,12 @@ object ProtectionHealth {
                 else tr("تُستخدم القواعد المحلية", "Uses local rules"),
             tr("إصدارات المحركات في هذا البناء", "Engine versions in this build") + ": ClamAV 1.4.6 · YARA-X 0.13.0",
             tr("حزمة بصمات الناشر", "Publisher hash feed") + ": " + (repo?.let { "v${it.version} · ${it.count}" } ?: tr("غير متاحة", "Unavailable")),
+            tr("قائمة النطاقات الموقّعة", "Signed domain feed") + ": " +
+                when {
+                    domains.version > 0 -> "v${domains.version} · ${domains.count} · " + date("last_domain_update")
+                    DnsThreatFeed.configured -> tr("بانتظار أول تحديث", "Awaiting first update")
+                    else -> tr("مصدر الناشر غير مهيّأ", "Publisher endpoint not configured")
+                },
             tr("آخر تحقق ناجح من التحديثات", "Last successful update check") + ": " + date("last_update_check"),
             tr("التحديث اليومي بإذن المستخدم", "Opt-in daily updates") + ": " + state(autoUpdateEnabled(context)),
             tr("آخر فحص للجهاز", "Last device scan") + ": " + date("last_scan"),
@@ -68,11 +79,10 @@ object ProtectionHealth {
 class SignedRuleUpdateWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
     override fun doWork(): Result {
         if (isStopped || !ProtectionHealth.autoUpdateEnabled(applicationContext)) return Result.success()
-        return try {
-            ThreatRuleUpdater().update(applicationContext)
-            Result.success()
-        } catch (_: Exception) {
-            if (runAttemptCount < 2) Result.retry() else Result.failure()
-        }
+        val updater = ThreatRuleUpdater()
+        val hashesOk = !updater.availability().configured || runCatching { updater.update(applicationContext) }.isSuccess
+        val domainsOk = !DnsThreatFeed.configured || runCatching { DnsThreatFeed.update(applicationContext) }.isSuccess
+        return if (hashesOk && domainsOk) Result.success()
+        else if (runAttemptCount < 2) Result.retry() else Result.failure()
     }
 }

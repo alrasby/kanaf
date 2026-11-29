@@ -13,9 +13,15 @@ import java.util.Base64
 object SignedSignatureUpdate {
     data class Manifest(val version: Long, val sha256: String, val signatureBase64: String)
 
-    fun verify(manifest: Manifest, publicKeyDer: ByteArray): Boolean {
+    fun verify(manifest: Manifest, publicKeyDer: ByteArray): Boolean =
+        verify(manifest, publicKeyDer, "Kanaf-DB-v1")
+
+    internal fun verifyDomains(manifest: Manifest, publicKeyDer: ByteArray): Boolean =
+        verify(manifest, publicKeyDer, "Kanaf-DNS-v1")
+
+    private fun verify(manifest: Manifest, publicKeyDer: ByteArray, kind: String): Boolean {
         if (manifest.version <= 0 || !manifest.sha256.matches(Regex("[0-9a-f]{64}"))) return false
-        val payload = "Kanaf-DB-v1\n${manifest.version}\n${manifest.sha256}\n"
+        val payload = "$kind\n${manifest.version}\n${manifest.sha256}\n"
             .toByteArray(Charsets.US_ASCII)
         return try {
             val key = KeyFactory.getInstance("RSA")

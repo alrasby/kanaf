@@ -17,7 +17,8 @@ internal object SignedFeedPackage {
 
     fun parse(source: InputStream,
               maxDurationNanos: Long = 30_000_000_000L,
-              nanoTime: () -> Long = System::nanoTime): Parsed {
+              nanoTime: () -> Long = System::nanoTime,
+              maxPayloadBytes: Int = VerifiedSignatureBundle.MAX_DATABASE_BYTES): Parsed {
         require(maxDurationNanos > 0)
         val startedAt = nanoTime()
         fun checkDeadline() {
@@ -32,7 +33,7 @@ internal object SignedFeedPackage {
             private fun count(n: Int) {
                 if (n > 0) {
                     bytesRead += n
-                    if (bytesRead > VerifiedSignatureBundle.MAX_DATABASE_BYTES + 16384L) {
+                    if (bytesRead > maxPayloadBytes + 16384L) {
                         throw IOException("signed-feed-compressed-limit")
                     }
                 }
@@ -49,7 +50,7 @@ internal object SignedFeedPackage {
                 val name = entry.name
                 val max = when (name) {
                     "manifest.txt" -> MAX_META
-                    "signatures.tsv" -> VerifiedSignatureBundle.MAX_DATABASE_BYTES
+                    "signatures.tsv" -> maxPayloadBytes
                     else -> throw IOException("signed-feed-unexpected-entry")
                 }
                 if (entry.isDirectory || name in payloads) throw IOException("signed-feed-duplicate-entry")

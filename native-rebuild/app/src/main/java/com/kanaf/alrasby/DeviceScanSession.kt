@@ -64,7 +64,7 @@ internal class DeviceScanSession(application: Application) : AndroidViewModel(ap
         }
     }
 
-    fun start(includeSharedStorage: Boolean) {
+    fun start(includeSharedStorage: Boolean, retryTargets: List<AutomaticDeviceScan.RetryTarget>? = null) {
         if (current.value.active) return
         cancellation.set(false)
         current.value = State(active = true, progress = AutomaticDeviceScan.Progress(0, 0, "inventory"))
@@ -77,6 +77,7 @@ internal class DeviceScanSession(application: Application) : AndroidViewModel(ap
                     var lastSaved = 0
                     var phase = "inventory"
                     val report = AutomaticDeviceScan().run(getApplication(), includeSharedStorage,
+                        retryTargets = retryTargets,
                         cancelled = cancellation::get, progress = { progress ->
                             current.value = State(active = true, progress = progress)
                             if (progress.attempted - lastSaved >= 48 || progress.phase != phase) {

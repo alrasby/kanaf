@@ -19,9 +19,10 @@ import java.util.ArrayDeque
  */
 class AutomaticDeviceScan {
     enum class StopReason { CANCELLED, TIME_LIMIT, COVERAGE_LIMIT }
+    data class RetryTarget(val file: File, val display: String, val installed: Boolean, val isSplit: Boolean)
     private data class NativeCandidate(
         val file: File, val display: String, val installed: Boolean,
-        val hashVerdict: AntivirusEngine.Verdict, val issues: MutableSet<String>
+        val hashVerdict: AntivirusEngine.Verdict, val issues: MutableSet<String>, val isSplit: Boolean
     )
     data class Finding(val source: String, val label: String, val isSignature: Boolean)
     data class Progress(
@@ -46,7 +47,9 @@ class AutomaticDeviceScan {
         val yaraPaused: Boolean = false,
         val clamavCompleted: Int = 0,
         val yaraCompleted: Int = 0,
-        val stopReason: StopReason? = null
+        val stopReason: StopReason? = null,
+        val retryTargets: List<RetryTarget> = emptyList(),
+        val targetedRetry: Boolean = false
     )
 
     companion object {
@@ -84,7 +87,8 @@ class AutomaticDeviceScan {
         includeSharedStorage: Boolean,
         cancelled: () -> Boolean = { false },
         progress: (Progress) -> Unit = {},
-        limits: Limits = Limits()
+        limits: Limits = Limits(),
+        retryTargets: List<RetryTarget>? = null
     ): Report {
         val start = SystemClock.elapsedRealtime()
         fun stopped() = cancelled() || Thread.currentThread().isInterrupted ||
@@ -115,6 +119,7 @@ class AutomaticDeviceScan {
         var nativeInstalledAttempts = 0
         var nativeSharedAttempts = 0
         val pending = ArrayList<NativeCandidate>(limits.nativeChecks)
+        val retryable = ArrayList<RetryTarget>(MAX_NATIVE_CHECKS)
         var clamavCompleted = 0
         var yaraCompleted = 0
         val recovery = DeviceNativeScanRecovery(OfficialClamDatabase.bundled)
@@ -237,10 +242,11 @@ class AutomaticDeviceScan {
                     null -> issues.add("apk-structure-incomplete")
                 }
             }
-            val candidate = NativeCandidate(file, display, installedApp, hashVerdict, issues)
+            val candidate = NativeCandidate(file, display, installedApp, hashVerdict, issues, isSplit)
             val unavailable = when {
                 file.length() > NativeScannerBridge.inputLimit -> "copy-size-limit"
-                !allocation.reserve(installedApp, archived) -> "native-budget-limit"
+                retryTargets != null && pending.size >= limits.nativeChecks -> "native-budget-limit"
+                retryTargets == null && !allocation.reserve(installedApp, archived) -> "native-budget-limit"
                 else -> null
             }
             if (unavailable == null) return candidate
@@ -248,10 +254,13 @@ class AutomaticDeviceScan {
             return null
         }
 
-        fun countIssues(issues: Set<String>) {
+        fun countIssues(issues: Set<String>, target: RetryTarget) {
             if (issues.isNotEmpty()) {
                 incomplete++
                 issues.forEach(::reason)
+                if (retryable.size < MAX_NATIVE_CHECKS && issues.any {
+                    it !in setOf("copy-size-limit", "native-budget-limit", "yara-input-size-limit")
+                }) retryable.add(target)
             }
         }
 
@@ -266,96 +275,124 @@ class AutomaticDeviceScan {
                 issues.add("file-read-failed")
                 null
             }
-            if (candidate == null) countIssues(issues) else pending.add(candidate)
+            if (candidate == null) countIssues(issues, RetryTarget(file, display, installedApp, isSplit))
+            else pending.add(candidate)
         }
 
-        for (app in packages) {
-            if (stopped() || apkAttempted >= limits.apkFiles) {
-                truncated = true
-                break
+        if (retryTargets != null) {
+            val installedPaths = packages.flatMap { listOfNotNull(it.sourceDir) + it.splitSourceDirs.orEmpty() }.toSet()
+            val root = if (canReadShared) runCatching {
+                Environment.getExternalStorageDirectory().canonicalFile
+            }.getOrNull() else null
+            val selected = retryTargets.distinctBy { it.file.path }.take(MAX_NATIVE_CHECKS)
+            for ((index, target) in selected.withIndex()) {
+                if (stopped()) {
+                    retryable.addAll(selected.drop(index).take(MAX_NATIVE_CHECKS - retryable.size))
+                    break
+                }
+                if (target.installed) apkAttempted++ else sharedAttempted++
+                notifyProgress(if (target.installed) "apps" else "files")
+                val allowed = if (target.installed) target.file.path in installedPaths else {
+                    root != null && runCatching {
+                        val path = target.file.canonicalPath
+                        val prefix = root.path + File.separator
+                        val relative = path.removePrefix(prefix).lowercase(java.util.Locale.ROOT)
+                        path == target.file.absolutePath && path.startsWith(prefix) &&
+                            !relative.startsWith("android/data/") && !relative.startsWith("android/obb/")
+                    }.getOrDefault(false)
+                }
+                if (allowed) recordOrCountFailure(target.file, target.display, target.installed, target.isSplit)
+                else countIssues(setOf("retry-source-unavailable"), target)
             }
-            val apkPaths = (listOfNotNull(app.sourceDir) +
-                (app.splitSourceDirs?.toList() ?: emptyList())).distinct()
-            if (apkPaths.isEmpty()) {
-                inventoryIssues++
-                continue
-            }
-            for (path in apkPaths) {
+        } else {
+            for (app in packages) {
                 if (stopped() || apkAttempted >= limits.apkFiles) {
                     truncated = true
                     break
                 }
-                if (!processed.add(path)) continue
-                apkAttempted++
-                notifyProgress("apps")
-                recordOrCountFailure(File(path), app.packageName.take(96), true, isSplit = path != app.sourceDir)
-            }
-        }
-
-        if (canReadShared && !stopped()) {
-            notifyProgress("files")
-            val root = Environment.getExternalStorageDirectory()
-            val rootCanonical = runCatching { root.canonicalPath }.getOrNull()
-            if (rootCanonical == null || !root.isDirectory || !root.canRead()) {
-                inventoryIssues++
-            } else {
-                val queue = ArrayDeque<Pair<File, Int>>()
-                queue.add(root to 0)
-                var dirs = 0
-                while (queue.isNotEmpty()) {
-                    if (stopped() || sharedAttempted >= limits.sharedFiles ||
-                        dirs >= MAX_DIRECTORIES) {
+                val apkPaths = (listOfNotNull(app.sourceDir) +
+                    (app.splitSourceDirs?.toList() ?: emptyList())).distinct()
+                if (apkPaths.isEmpty()) {
+                    inventoryIssues++
+                    continue
+                }
+                for (path in apkPaths) {
+                    if (stopped() || apkAttempted >= limits.apkFiles) {
                         truncated = true
                         break
                     }
-                    val (dir, depth) = queue.removeFirst()
-                    dirs++
-                    try {
-                        Files.newDirectoryStream(dir.toPath()).use { entries ->
-                            for (path in entries) {
-                                val entry = path.toFile()
-                                if (stopped() || sharedAttempted >= limits.sharedFiles) {
-                                    truncated = true
-                                    break
-                                }
-                                if (runCatching { Files.isSymbolicLink(entry.toPath()) }.getOrDefault(true))
-                                    continue
-                                val canonical = runCatching { entry.canonicalPath }.getOrNull()
-                                if (canonical == null ||
-                                    !canonical.startsWith(rootCanonical + File.separator)) {
-                                    inventoryIssues++
-                                    continue
-                                }
-                                if (entry.isDirectory) {
-                                    if (depth == 0 && entry.name.equals("Android", true)) {
-                                        // Android/data and obb are private/restricted.
-                                        // Scanning everything else avoids false coverage.
-                                        entry.listFiles()?.filterNot {
-                                            it.name.equals("data", true) ||
-                                                it.name.equals("obb", true)
-                                        }?.forEach {
-                                            if (it.isDirectory && depth + 2 <= MAX_DEPTH)
-                                                queue.add(it to 2)
-                                        }
-                                    } else if (depth < MAX_DEPTH) {
-                                        queue.add(entry to (depth + 1))
-                                    } else truncated = true
-                                    continue
-                                }
-                                if (!entry.isFile || !processed.add(canonical)) continue
-                                sharedAttempted++
-                                if (entry.name.endsWith(".apk", ignoreCase = true))
-                                    storedApksAttempted++
-                                notifyProgress("files")
-                                recordOrCountFailure(entry, entry.name.replace('\n', ' ').take(90), false)
-                            }
+                    if (!processed.add(path)) continue
+                    apkAttempted++
+                    notifyProgress("apps")
+                    recordOrCountFailure(File(path), app.packageName.take(96), true, isSplit = path != app.sourceDir)
+                }
+            }
+
+            if (canReadShared && !stopped()) {
+                notifyProgress("files")
+                val root = Environment.getExternalStorageDirectory()
+                val rootCanonical = runCatching { root.canonicalPath }.getOrNull()
+                if (rootCanonical == null || !root.isDirectory || !root.canRead()) {
+                    inventoryIssues++
+                } else {
+                    val queue = ArrayDeque<Pair<File, Int>>()
+                    queue.add(root to 0)
+                    var dirs = 0
+                    while (queue.isNotEmpty()) {
+                        if (stopped() || sharedAttempted >= limits.sharedFiles ||
+                            dirs >= MAX_DIRECTORIES) {
+                            truncated = true
+                            break
                         }
-                    } catch (_: java.io.IOException) {
-                        inventoryIssues++
-                    } catch (_: java.nio.file.DirectoryIteratorException) {
-                        inventoryIssues++
-                    } catch (_: SecurityException) {
-                        inventoryIssues++
+                        val (dir, depth) = queue.removeFirst()
+                        dirs++
+                        try {
+                            Files.newDirectoryStream(dir.toPath()).use { entries ->
+                                for (path in entries) {
+                                    val entry = path.toFile()
+                                    if (stopped() || sharedAttempted >= limits.sharedFiles) {
+                                        truncated = true
+                                        break
+                                    }
+                                    if (runCatching { Files.isSymbolicLink(entry.toPath()) }.getOrDefault(true))
+                                        continue
+                                    val canonical = runCatching { entry.canonicalPath }.getOrNull()
+                                    if (canonical == null ||
+                                        !canonical.startsWith(rootCanonical + File.separator)) {
+                                        inventoryIssues++
+                                        continue
+                                    }
+                                    if (entry.isDirectory) {
+                                        if (depth == 0 && entry.name.equals("Android", true)) {
+                                            // Android/data and obb are private/restricted.
+                                            // Scanning everything else avoids false coverage.
+                                            entry.listFiles()?.filterNot {
+                                                it.name.equals("data", true) ||
+                                                    it.name.equals("obb", true)
+                                            }?.forEach {
+                                                if (it.isDirectory && depth + 2 <= MAX_DEPTH)
+                                                    queue.add(it to 2)
+                                            }
+                                        } else if (depth < MAX_DEPTH) {
+                                            queue.add(entry to (depth + 1))
+                                        } else truncated = true
+                                        continue
+                                    }
+                                    if (!entry.isFile || !processed.add(canonical)) continue
+                                    sharedAttempted++
+                                    if (entry.name.endsWith(".apk", ignoreCase = true))
+                                        storedApksAttempted++
+                                    notifyProgress("files")
+                                    recordOrCountFailure(File(canonical), entry.name.replace('\n', ' ').take(90), false)
+                                }
+                            }
+                        } catch (_: java.io.IOException) {
+                            inventoryIssues++
+                        } catch (_: java.nio.file.DirectoryIteratorException) {
+                            inventoryIssues++
+                        } catch (_: SecurityException) {
+                            inventoryIssues++
+                        }
                     }
                 }
             }
@@ -371,7 +408,8 @@ class AutomaticDeviceScan {
             }
         }.forEach { candidate ->
             complete(candidate)
-            countIssues(candidate.issues)
+            countIssues(candidate.issues, RetryTarget(candidate.file, candidate.display,
+                candidate.installed, candidate.isSplit))
         }
         val stopReason = when {
             cancelled() || Thread.currentThread().isInterrupted -> StopReason.CANCELLED
@@ -387,7 +425,8 @@ class AutomaticDeviceScan {
             storedApksAttempted, nativeInstalledAttempts, nativeSharedAttempts,
             incompleteReasons.toMap(), testSamples, inventoryIssues, recovery.failures,
             recovery.mode == DeviceNativeScanRecovery.Mode.PAUSED, failureStages.toList(),
-            recovery.yaraPaused, clamavCompleted, yaraCompleted, stopReason
+            recovery.yaraPaused, clamavCompleted, yaraCompleted, stopReason, retryable.toList(),
+            retryTargets != null
         )
     }
 }

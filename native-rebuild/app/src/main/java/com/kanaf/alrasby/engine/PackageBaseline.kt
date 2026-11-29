@@ -11,7 +11,8 @@ import java.security.MessageDigest
  * signing lineage before raising a changed-certificate warning. */
 object PackageBaseline {
     data class Snapshot(val version: Long, val certificates: Set<String>, val permissions: Set<String>)
-    data class Change(val baselineExists: Boolean, val addedPermissions: Set<String>, val unverifiedSignerChange: Boolean)
+    data class Change(val baselineExists: Boolean, val addedPermissions: Set<String>,
+                      val unverifiedSignerChange: Boolean, val signerChanged: Boolean = unverifiedSignerChange)
     private fun prefs(context: Context) = context.getSharedPreferences("kanaf_package_baselines", Context.MODE_PRIVATE)
     private fun digest(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes)
         .joinToString("") { "%02x".format(it.toInt() and 255) }
@@ -35,7 +36,8 @@ object PackageBaseline {
 
     fun compare(previous: Snapshot?, current: Snapshot, lineageVerified: Boolean): Change = Change(
         previous != null, current.permissions - (previous?.permissions ?: current.permissions),
-        previous != null && previous.certificates != current.certificates && !lineageVerified)
+        previous != null && previous.certificates != current.certificates && !lineageVerified,
+        previous != null && previous.certificates != current.certificates)
 
     fun read(context: Context, name: String): Snapshot? = prefs(context).getString(name, null)?.let { text ->
         runCatching {

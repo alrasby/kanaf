@@ -3,6 +3,8 @@ package com.kanaf.alrasby.engine
 /** Consistent, localized evidence labels. Never upgrade UNKNOWN to safe. */
 object ScanEvidenceText {
     fun reason(raw: String, arabic: Boolean): String = when (raw.removePrefix("INCOMPLETE:")) {
+        "retry-source-unavailable" -> if (arabic) "تعذّر الوصول إلى الملف عند إعادة الفحص"
+            else "The file is no longer accessible for a retry"
         "scanner-process-disconnected", "scanner-binding-died" ->
             if (arabic) "انقطع الاتصال بعملية الفحص" else "Scanner process disconnected"
         "scanner-watchdog-timeout", "scanner-timeout" ->

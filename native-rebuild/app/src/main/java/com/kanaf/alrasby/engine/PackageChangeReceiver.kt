@@ -38,6 +38,9 @@ class PackageReviewWorker(context: Context, params: WorkerParameters) : Worker(c
             lines += if (change.baselineExists) "New permissions: " + change.addedPermissions.sorted().joinToString()
                 else "First observation; no previous version available for comparison"
             if (change.unverifiedSignerChange) lines += "REVIEW: signing certificate changed; lineage not verified"
+            else if (change.signerChanged) lines += "Signing certificate rotated; Android verified signing lineage"
+            val addedSensitive = PrivacyAudit.requestedLabels(change.addedPermissions, false)
+            if (addedSensitive.isNotEmpty()) lines += "New sensitive permissions: " + addedSensitive.joinToString()
             lines += PrivacyAudit.describe(PrivacyAudit.load(context, name), false)
             val signatures = runCatching { SignatureRepository(context).load() }.getOrNull()
             val engine = HashSignatureEngine(signatures, StreamScanner(maxBytes = 256L * 1024 * 1024,
@@ -81,7 +84,8 @@ class PackageReviewWorker(context: Context, params: WorkerParameters) : Worker(c
             if (paths.size > 32) incomplete += paths.size - 32
             if (paths.isEmpty()) incomplete++
             if (stopped()) return Result.success()
-            if (before != PackageBaseline.snapshot(context, name)) {
+            val packageStillMatches = before == PackageBaseline.snapshot(context, name)
+            if (!packageStillMatches) {
                 retryNeeded = true
                 lines += "INCOMPLETE: package changed during scan; rescan required"
                 incomplete++
@@ -89,6 +93,12 @@ class PackageReviewWorker(context: Context, params: WorkerParameters) : Worker(c
             lines += "APK files checked=$scanned; known matches=$matched; incomplete=$incomplete"
             lines += "Same exact hash across engines counts as one source. No match does not establish safety. Nothing deleted."
             ProtectionControl.saveInstallResult(context, lines.joinToString("\n"))
+            if (!stopped() && packageStillMatches) {
+                if (change.signerChanged) ProtectionAlerts.post(context, 12008, "App signing certificate changed",
+                    "Open Kanaf to review the change and signing lineage.")
+                if (addedSensitive.isNotEmpty()) ProtectionAlerts.post(context, 12009, "New sensitive app permissions",
+                    "Open Kanaf to see the permissions introduced by the update.")
+            }
             if (!stopped()) ProtectionAlerts.post(context, if (matched > 0) 12005 else if (incomplete > 0) 12006 else 12007, "كنف · Kanaf",
                 if (matched > 0) "رُصد تطابق توقيع؛ افتح كنف للمراجعة · Signature matched"
                 else if (incomplete > 0) "فحص التطبيق غير مكتمل؛ راجع كنف · App scan incomplete"

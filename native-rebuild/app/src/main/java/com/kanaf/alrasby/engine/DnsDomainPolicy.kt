@@ -7,9 +7,7 @@ enum class DnsRuleCategory { SECURITY_THREAT, AD_TRACKER, ALLOWED }
 
 /**
  * A threat is NEVER inferred from an advertising hostname.
- * Verified local threat domains are currently absent; Play's real malware
- * protection is provided by the Cloudflare security-only DoH upstream.
- * Verified signed threat-domain feeds can be integrated independently later.
+ * Publisher-signed threat domains are checked ahead of optional ad blocking.
  */
 class DnsDomainPolicy(
     private val verifiedThreatHosts: Set<String>,
@@ -20,15 +18,24 @@ class DnsDomainPolicy(
         if (host.isEmpty() || host.length > 253 ||
             host.any { it !in "abcdefghijklmnopqrstuvwxyz0123456789-." })
             return DnsRuleCategory.ALLOWED
-        if (verifiedThreatHosts.any { host == it || host.endsWith(".$it") })
+        if (matchesThreat(host))
             return DnsRuleCategory.SECURITY_THREAT
         if (allowAdTrackerBlocking && !DnsActivityLog.locallyAllowed(host) && AdDomainRules.isAdOrTracker(host))
             return DnsRuleCategory.AD_TRACKER
         return DnsRuleCategory.ALLOWED
     }
+    fun matchesThreat(raw: String): Boolean {
+        var host = raw.trimEnd('.').lowercase(Locale.ROOT)
+        if (host.length > 253 || host.any { it !in "abcdefghijklmnopqrstuvwxyz0123456789-." }) return false
+        while (host.contains('.')) {
+            if (host in verifiedThreatHosts) return true
+            host = host.substringAfter('.')
+        }
+        return false
+    }
     companion object {
-        fun forBuild() = DnsDomainPolicy(
-            verifiedThreatHosts = emptySet(),
+        fun forBuild(threatHosts: Set<String> = emptySet()) = DnsDomainPolicy(
+            verifiedThreatHosts = threatHosts,
             allowAdTrackerBlocking = !BuildConfig.KANAF_PLAY_DNS_SECURITY_ONLY
         )
     }

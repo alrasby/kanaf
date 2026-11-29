@@ -288,7 +288,8 @@ private fun KanafScreen(
                             "Archive structure warning; not a malware diagnosis"
                     }
                     KanafMessage(
-                        "انتهت المحاولة: تطبيقات=" + scan.installedApps +
+                        (if (scan.targetedRetry) "نتيجة إعادة فحص العناصر المحددة.\n" else "") +
+                            "انتهت المحاولة: تطبيقات=" + scan.installedApps +
                             "، ملفات APK=" + scan.appApksAttempted +
                             "، ملفات مشتركة=" + scan.sharedFilesAttempted +
                             "، ملفات APK محفوظة=" + scan.storedApksAttempted +
@@ -312,7 +313,8 @@ private fun KanafScreen(
                                 com.kanaf.alrasby.engine.ScanEvidenceText.reason(it.key, true) + " × " + it.value
                             } + "\n" + evidenceAr.take(2200) +
                             "\nبصمات أندرويد من ESET وقواعد محتوى Linux/ELF من ESET وReversingLabs. تكرار البصمة في المحركات مصدر واحد. عدم التطابق لا يثبت السلامة. لم يُحذف أي ملف.",
-                        "Attempted: installed apps=" + scan.installedApps +
+                        (if (scan.targetedRetry) "Targeted rescan results.\n" else "") +
+                            "Attempted: installed apps=" + scan.installedApps +
                             ", APK files=" + scan.appApksAttempted +
                             ", shared files=" + scan.sharedFilesAttempted +
                             ", stored APKs=" + scan.storedApksAttempted +
@@ -718,34 +720,39 @@ private fun KanafScreen(
     val rulesUpdater = remember { ThreatRuleUpdater() }
     fun refreshThreatRules() {
         if (busy) return
-        val availability = rulesUpdater.availability()
-        if (!availability.configured) {
+        val hashesConfigured = rulesUpdater.availability().configured
+        val domainsConfigured = com.kanaf.alrasby.engine.DnsThreatFeed.configured
+        if (!hashesConfigured && !domainsConfigured) {
             updateRulesStatus = KanafMessage(
-                "تحديث قواعد الحماية غير متاح في هذا البناء: لم يُجهز الناشر مفتاح توقيع إنتاجيًا ورابط تحديث موثوقًا. تبقى قواعد المحركين المضمنة متاحة.",
-                "Authenticated online updates unavailable in this build; bundled native rules remain available."
+                "مصادر التحديث الموقّعة تحتاج إلى تهيئة الناشر.",
+                "Publisher-signed update endpoints are not configured."
             )
             return
         }
         otherTaskBusy = true
-        updateRulesStatus = KanafMessage("جارٍ التحقق من تحديث قاعدة التوقيعات الموقعة…",
-            "Checking publisher-signed threat-rule update…")
+        updateRulesStatus = KanafMessage("جارٍ التحقق من التحديثات الموقّعة…", "Checking signed updates…")
         scope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching { rulesUpdater.update(activity) }
+            val (summary, refreshed) = withContext(Dispatchers.IO) {
+                var refreshedSignatures: Map<String, String>? = null
+                val messages = buildList {
+                    if (hashesConfigured) add(runCatching { rulesUpdater.update(activity) }.fold(
+                        onSuccess = { version ->
+                            refreshedSignatures = runCatching { SignatureRepository(activity).load() }.getOrNull()
+                            KanafMessage("حزمة البصمات المعتمدة: الإصدار $version", "Verified hash feed: version $version")
+                        },
+                        onFailure = { KanafMessage("تعذّر تحديث حزمة البصمات.", "Hash feed update failed.") }
+                    ))
+                    if (domainsConfigured) add(runCatching { com.kanaf.alrasby.engine.DnsThreatFeed.update(activity) }.fold(
+                        onSuccess = { version ->
+                            KanafMessage("قائمة النطاقات المعتمدة: الإصدار $version", "Verified domain feed: version $version")
+                        },
+                        onFailure = { KanafMessage("تعذّر تحديث قائمة النطاقات.", "Domain feed update failed.") }
+                    ))
+                }
+                KanafMessage.combine(messages) to refreshedSignatures
             }
-            updateRulesStatus = result.fold(
-                onSuccess = { version ->
-                    signatures = runCatching { SignatureRepository(activity).load() }.getOrNull()
-                    KanafMessage("تم التحقق من قاعدة التوقيعات الموقعة، الإصدار " + version,
-                        "Authenticated threat feed is current, version " + version)
-                },
-                onFailure = { e -> KanafMessage(
-                    "لم يُثبَّت تحديث. تعذّر التحقق أو لا يوجد إصدار أحدث: " +
-                        e.javaClass.simpleName,
-                    "No update installed; unavailable, not newer, or verification failed: " +
-                        e.javaClass.simpleName
-                ) }
-            )
+            refreshed?.let { signatures = it }
+            updateRulesStatus = summary
             otherTaskBusy = false
         }
     }
@@ -1331,6 +1338,10 @@ private fun KanafScreen(
         onScanChosenFolder = { if (!busy) deviceScanPicker.launch(null) },
         fileScanSummary = localized(manualScanSummary.ar, manualScanSummary.en),
         onRetryFileScan = lastManualUri?.let { uri -> { scanSelectedFile(uri) } },
+        onRetryIncompleteScan = deviceScanState.result?.getOrNull()?.retryTargets
+            ?.takeIf { it.isNotEmpty() }?.let { targets ->
+                { if (!busy) deviceScan.start(sharedStorageAccess, targets) }
+            },
         onStopDeviceScan = deviceScan::stop,
         autoScanProgress = autoScanProgress,
         sharedStorageAccess = sharedStorageAccess,

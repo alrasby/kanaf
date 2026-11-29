@@ -92,6 +92,12 @@ android {
             "Threat feed URL must be an HTTPS publisher ZIP without credentials or redirects"
         }
         buildConfigField("String", "KANAF_SIGNATURE_FEED_URL", "\"$feedUrl\"")
+        val domainFeedUrl = providers.gradleProperty("kanafDomainFeedHttpsUrl").orNull.orEmpty()
+        require(domainFeedUrl.isBlank() || (publicKey.isNotBlank() &&
+            domainFeedUrl.matches(Regex("https://[A-Za-z0-9.-]+(?::443)?/[A-Za-z0-9/_-]+\\.zip")))) {
+            "Domain updates require a pinned publisher key and HTTPS ZIP endpoint"
+        }
+        buildConfigField("String", "KANAF_DOMAIN_FEED_URL", "\"$domainFeedUrl\"")
         val modelKey = providers.gradleProperty("kanafModelPublicKeyBase64")
             .orNull.orEmpty()
         require(modelKey.matches(Regex("[A-Za-z0-9+/=]*"))) {
@@ -155,7 +161,9 @@ android {
                 val typographyTest = providers.gradleProperty("kanafTypographyTest").orNull == "true"
                 val betaCandidate = providers.gradleProperty("kanafBetaCandidate").orNull == "true"
                 val preinstallTest = providers.gradleProperty("kanafPreinstallTest").orNull == "true"
+                val protectionTest = providers.gradleProperty("kanafProtectionTest").orNull == "true"
                 applicationIdSuffix = when {
+                    protectionTest -> ".beta.protection"
                     preinstallTest -> ".beta.preinstall"
                     betaCandidate -> ".beta"
                     typographyTest -> ".fulltest.typography"
@@ -166,6 +174,7 @@ android {
                     else -> ".fulltest"
                 }
                 manifestPlaceholders["kanafAppLabel"] = when {
+                    protectionTest -> "Kanaf Protection Beta"
                     preinstallTest -> "Kanaf Beta"
                     betaCandidate -> "Kanaf Beta"
                     typographyTest -> "Kanaf UI Test"
@@ -174,7 +183,7 @@ android {
                     coverageTest -> "Kanaf Coverage Test"
                     else -> "Kanaf Test"
                 }
-                versionNameSuffix = if (betaCandidate || preinstallTest) "-beta" else "-full-clamav-test"
+                versionNameSuffix = if (betaCandidate || preinstallTest || protectionTest) "-beta" else "-full-clamav-test"
             }
         }
         getByName("release") {

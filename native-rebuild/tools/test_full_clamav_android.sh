@@ -20,3 +20,7 @@ adb shell am instrument -w -r -e class "$ipc#yaraStageDeathRetriesWithOfficialCl
   "${test_app_id}.test/androidx.test.runner.AndroidJUnitRunner" | tee -a android-runtime.txt
 grep -Eq 'OK \(5 tests\)' android-runtime.txt
 ! grep -Eq 'FAILURES|INSTRUMENTATION_FAILED' android-runtime.txt
+adb shell am instrument -w -r -e class "$scan#targetedRetryChecksOnlyItsSelectedInstalledApk,com.kanaf.alrasby.SignedDomainFeedAndroidTest" \
+  "${test_app_id}.test/androidx.test.runner.AndroidJUnitRunner" | tee -a android-runtime.txt
+grep -Eq 'OK \(2 tests\)' android-runtime.txt
+! grep -Eq 'FAILURES|INSTRUMENTATION_FAILED' android-runtime.txt

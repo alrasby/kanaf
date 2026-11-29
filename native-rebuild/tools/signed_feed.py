@@ -66,12 +66,30 @@ def export_bundled_android_feed(assets: Path, destination: Path) -> int:
     return len(rows)
 
 
-def signed_payload(version: int, digest: str) -> bytes:
+MAX_DOMAIN_BYTES = 2 * 1024 * 1024
+DNS_LABEL = re.compile(rb"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+
+
+def check_domains(data: bytes) -> None:
+    if not 0 < len(data) <= MAX_DOMAIN_BYTES or not data.endswith(b"\n"):
+        raise ValueError("domain feed requires an LF-terminated payload of at most 2 MiB")
+    hosts = data[:-1].split(b"\n")
+    if len(hosts) > 50_000 or len(set(hosts)) != len(hosts):
+        raise ValueError("duplicate domains or domain count exceeded")
+    for host in hosts:
+        labels = host.split(b".")
+        if not 4 <= len(host) <= 253 or len(labels) < 2 or not re.search(rb"[a-z]", labels[-1]) \
+                or not all(DNS_LABEL.fullmatch(label) for label in labels):
+            raise ValueError("expected one lowercase DNS hostname per line")
+
+
+def signed_payload(version: int, digest: str, *, domains: bool = False) -> bytes:
     if version < 1 or version > (2**63 - 1):
         raise ValueError("version must be a positive signed 64-bit integer")
     if not re.fullmatch(r"[0-9a-f]{64}", digest):
         raise ValueError("invalid SHA256 hex")
-    return f"Kanaf-DB-v1\n{version}\n{digest}\n".encode("ascii")
+    kind = "Kanaf-DNS-v1" if domains else "Kanaf-DB-v1"
+    return f"{kind}\n{version}\n{digest}\n".encode("ascii")
 
 
 def openssl(*args: str, payload: bytes) -> bytes:
@@ -82,24 +100,25 @@ def openssl(*args: str, payload: bytes) -> bytes:
     return p.stdout
 
 
-def create_feed(database: Path, key: Path, version: int, destination: Path) -> None:
+def create_feed(database: Path, key: Path, version: int, destination: Path, *, domains: bool = False) -> None:
     data = database.read_bytes()
-    check_database(data)
+    (check_domains if domains else check_database)(data)
     digest = hashlib.sha256(data).hexdigest()
-    sig = openssl("-sign", str(key), payload=signed_payload(version, digest))
+    sig = openssl("-sign", str(key), payload=signed_payload(version, digest, domains=domains))
     metadata = f"{version}\n{digest}\n{base64.b64encode(sig).decode('ascii')}\n".encode("ascii")
     destination.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(destination, mode="w", compression=zipfile.ZIP_DEFLATED,
                          compresslevel=9, allowZip64=False) as archive:
         archive.writestr("signatures.tsv", data)
         archive.writestr("manifest.txt", metadata)
-    if destination.stat().st_size > MAX_ARCHIVE:
+    if destination.stat().st_size > (MAX_DOMAIN_BYTES + 16384 if domains else MAX_ARCHIVE):
         destination.unlink()
         raise ValueError("feed ZIP exceeds app download limit")
 
 
-def verify_feed(source: Path, public_key: Path) -> tuple[int, str]:
-    if source.stat().st_size > MAX_ARCHIVE:
+def verify_feed(source: Path, public_key: Path, *, domains: bool = False) -> tuple[int, str]:
+    max_bytes = MAX_DOMAIN_BYTES if domains else MAX_DB
+    if source.stat().st_size > max_bytes + 16384:
         raise ValueError("feed ZIP exceeds download limit")
     with zipfile.ZipFile(source) as archive:
         names = archive.namelist()
@@ -109,11 +128,11 @@ def verify_feed(source: Path, public_key: Path) -> tuple[int, str]:
             raise ValueError("directory entries are not permitted")
         if archive.getinfo("manifest.txt").file_size > 4096:
             raise ValueError("manifest exceeds 4096 bytes")
-        if archive.getinfo("signatures.tsv").file_size > MAX_DB:
+        if archive.getinfo("signatures.tsv").file_size > max_bytes:
             raise ValueError("signature file exceeds app limit")
         metadata = archive.read("manifest.txt")
         data = archive.read("signatures.tsv")
-    check_database(data)
+    (check_domains if domains else check_database)(data)
     match = MANIFEST.fullmatch(metadata)
     if match is None:
         raise ValueError("invalid manifest format")
@@ -126,7 +145,7 @@ def verify_feed(source: Path, public_key: Path) -> tuple[int, str]:
         sigpath = Path(folder) / "signature.bin"
         sigpath.write_bytes(signature)
         openssl("-verify", str(public_key), "-signature", str(sigpath),
-                payload=signed_payload(version, digest))
+                payload=signed_payload(version, digest, domains=domains))
     return version, digest
 
 
@@ -143,13 +162,15 @@ def main() -> int:
     verify.add_argument("--public-key", required=True, type=Path)
     export = subs.add_parser("export-bundled", help="Export reviewed bundled Android hashes for publisher signing")
     export.add_argument("--output", required=True, type=Path)
+    sign.add_argument("--domains", action="store_true", help="Sign lowercase threat hostnames")
+    verify.add_argument("--domains", action="store_true", help="Verify a threat-domain feed")
     args = p.parse_args()
     try:
         if args.mode == "sign":
-            create_feed(args.database, args.private_key, args.version, args.output)
+            create_feed(args.database, args.private_key, args.version, args.output, domains=args.domains)
             print("Generated Kanaf v1 signed feed:", args.output)
         elif args.mode == "verify":
-            version, digest = verify_feed(args.zip, args.public_key)
+            version, digest = verify_feed(args.zip, args.public_key, domains=args.domains)
             print(f"Verified signed feed version={version} sha256={digest}")
         else:
             assets = Path(__file__).resolve().parents[1] / "app/src/main/assets"

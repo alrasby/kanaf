@@ -88,4 +88,16 @@ class AutomaticDeviceScanAndroidTest {
         assertEquals(AutomaticDeviceScan.StopReason.CANCELLED, cancelled.stopReason)
         assertEquals(0, cancelled.appApksAttempted)
     }
+
+    @Test fun targetedRetryChecksOnlyItsSelectedInstalledApk() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val target = AutomaticDeviceScan.RetryTarget(java.io.File(context.applicationInfo.sourceDir),
+            context.packageName, installed = true, isSplit = false)
+        val report = AutomaticDeviceScan().run(context, includeSharedStorage = false,
+            limits = AutomaticDeviceScan.Limits(nativeChecks = 0), retryTargets = listOf(target))
+        assertTrue(report.targetedRetry)
+        assertEquals(1, report.appApksAttempted)
+        assertEquals(0, report.sharedFilesAttempted)
+        assertEquals(1, report.hashed)
+    }
 }

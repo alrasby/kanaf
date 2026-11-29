@@ -297,7 +297,8 @@ class KanafDnsVpnService : VpnService() {
                     } catch (_: RejectedExecutionException) {
                         // Saturated bounded queue: provide a quick local SERVFAIL
                         // instead of stalling every new TUN packet behind DNS I/O.
-                        DnsFilterCore.reply(packet, DNS_BYTES, counters, DNS_V6_BYTES) { null }?.let { response ->
+                        DnsFilterCore.reply(packet, DNS_BYTES, counters, DNS_V6_BYTES,
+                            DnsThreatFeed.current(this).policy) { null }?.let { response ->
                             sendReply(output, response)
                         }
                     }
@@ -311,7 +312,8 @@ class KanafDnsVpnService : VpnService() {
     }
 
     private fun handle(packet: ByteArray, output: FileOutputStream) {
-        val reply = DnsFilterCore.reply(packet, DNS_BYTES, counters, DNS_V6_BYTES, resolver = ::forward) ?: return
+        val reply = DnsFilterCore.reply(packet, DNS_BYTES, counters, DNS_V6_BYTES,
+            DnsThreatFeed.current(this).policy, resolver = ::forward) ?: return
         sendReply(output, reply)
     }
 

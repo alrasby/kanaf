@@ -116,6 +116,7 @@ fun KanafGlassHome(
     onScanChosenFolder: () -> Unit,
     fileScanSummary: String,
     onRetryFileScan: (() -> Unit)?,
+    onRetryIncompleteScan: (() -> Unit)?,
     onStopDeviceScan: () -> Unit,
     autoScanProgress: String,
     sharedStorageAccess: Boolean,
@@ -318,6 +319,8 @@ fun KanafGlassHome(
         LinkInspector.Signal.LONG_URL -> tr("عنوان طويل بصورة غير اعتيادية", "Unusually long link")
         LinkInspector.Signal.INVALID_HOST -> tr("تعذر تحليل عنوان المضيف بثقة", "Unable to parse the host reliably")
         LinkInspector.Signal.AD_TRACKER -> tr("نطاق إعلانات أو تتبع معروف، وليس دليلًا على برمجية خبيثة", "Known ad/tracker host; not proof of malware")
+        LinkInspector.Signal.SIGNED_THREAT_DOMAIN -> tr("النطاق موجود في قائمة التهديدات الموقّعة. تجنّب فتح الرابط.",
+            "Domain is listed in the signed threat feed. Avoid opening the link.")
     }
     val dark = isSystemInDarkTheme()
     val background = if (dark) Night else Color(0xFFF2F7F7)
@@ -473,6 +476,12 @@ fun KanafGlassHome(
                                     .testTag("scan_report_details")) {
                                 Text(if (detailsOpen) tr("إخفاء التفاصيل", "Hide details")
                                     else tr("عرض التقرير", "View report"))
+                            }
+                            onRetryIncompleteScan?.let { retry ->
+                                TextButton(onClick = retry, enabled = !busy,
+                                    modifier = Modifier.testTag("retry_incomplete_device_scan")) {
+                                    Text(tr("أعد فحص العناصر المتعذّرة", "Retry incomplete items"))
+                                }
                             }
                             TextButton(onClick = onShareReport, enabled = !busy, modifier = Modifier.testTag("export_device_report")) {
                                 Text(tr("تصدير تقرير الفحص", "Export scan report"))
@@ -848,7 +857,16 @@ fun KanafGlassHome(
                         )
                         Spacer(Modifier.height(12.dp))
                         Button(
-                            onClick = { linkReport = LinkInspector.inspectText(linkInput) },
+                            onClick = {
+                                val input = linkInput
+                                panelScope.launch {
+                                    val result = withContext(Dispatchers.IO) {
+                                        val feed = com.kanaf.alrasby.engine.DnsThreatFeed.current(appContext)
+                                        LinkInspector.inspectText(input, feed.policy::matchesThreat)
+                                    }
+                                    if (input == linkInput) linkReport = result
+                                }
+                            },
                             enabled = linkInput.isNotBlank(),
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                             shape = RoundedCornerShape(16.dp)
@@ -1439,15 +1457,15 @@ fun KanafGlassHome(
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text(tr("تحديثات موقعة يومية", "Daily signed updates"), modifier = Modifier.weight(1f), color = ink)
                             Switch(checked = autoUpdates, modifier = Modifier.testTag("auto_rule_updates_switch"),
-                                enabled = ThreatRuleUpdater().availability().configured,
+                                enabled = ProtectionHealth.signedUpdatesConfigured(),
                                 onCheckedChange = { enabled ->
                                     runCatching { ProtectionHealth.setAutoUpdate(appContext, enabled) }
                                         .onSuccess { autoUpdates = enabled; healthError = "" }
                                         .onFailure { healthError = tr("تعذر تغيير الجدولة", "Could not change scheduling") }
                                 })
                         }
-                        Text(tr("تنزيل قاعدة البصمات عبر HTTPS والتحقق من توقيع الناشر؛ الجدولة تقريبية بحسب أندرويد.",
-                            "Downloads the hash feed over HTTPS and verifies the publisher signature; Android controls timing."),
+                        Text(tr("تحديث قوائم البصمات والنطاقات المهيّأة عبر HTTPS والتحقق من توقيع الناشر.",
+                            "Updates configured hash and domain feeds over HTTPS with publisher signature verification."),
                             color = secondary, style = supportingDescriptionStyle)
                         TextButton(onClick = {
                             panelScope.launch {

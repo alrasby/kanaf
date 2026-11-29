@@ -63,3 +63,22 @@ previous record. Corrupt stored state, untrusted publisher signatures,
 rollback/same-version feeds and legacy unsigned state still fail closed.
 Android instrumentation verifies first install, tamper, idempotence and
 authenticated upgrade using temporary non-production keys.
+
+## Signed threat domains
+
+Use a reviewed list of lowercase domain names, one per line, with a final
+newline. The DNS policy matches a listed name and its subdomains. Include
+only domains that the publisher has validated as threats.
+
+```bash
+python3 tools/signed_feed.py sign --domains --database domains.txt \
+  --private-key /secure/signing-private.pem --version 1 --output domains.zip
+python3 tools/signed_feed.py verify --domains --zip domains.zip \
+  --public-key /secure/signing-public.pem
+```
+
+Serve the ZIP over HTTPS without redirects. Set `kanafDomainFeedHttpsUrl`
+and pin the publisher's public verification key using
+`kanafSignaturePublicKeyBase64`. Domain and file-hash signatures cover
+different format identifiers and use separate version sequences. Failed
+downloads or validation preserve the last verified domain list.
