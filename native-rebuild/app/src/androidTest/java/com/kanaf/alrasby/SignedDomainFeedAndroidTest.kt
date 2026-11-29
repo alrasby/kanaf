@@ -14,9 +14,9 @@ import org.junit.Test
 
 class SignedDomainFeedAndroidTest {
     @Test fun authenticatedFeedProtectsLinksAndRejectsTamperingAndRollback() {
-        val context = InstrumentationRegistry.getInstrumentation().context
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
         val file = java.io.File(context.filesDir, "verified-dns-threats.bundle")
-        file.delete()
+        assertFalse("Run this test on a fresh installation without a domain feed", file.exists())
         try {
             val keys = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
             fun payload(version: Long, hosts: String): SignedFeedPackage.Parsed {
