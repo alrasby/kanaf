@@ -1,0 +1,7 @@
+# Kanaf owner release automation — blocked pending native release readiness
+
+As of 2026-11-30, main contains the older web/source archive and has no Android Actions workflow. The native Android rebuild and official ClamAV stabilization are on separate branches (`rebuild/kanaf-native-v1`, `fix/official-clamav-android-stability`). Do not use the legacy Kanaf.apk as a new signed candidate.
+
+The native rebuild already contains `native-rebuild/tools/build_approved_release.sh`: `status` inventories inputs, `build` requires the strict production inventory and authentic signing assets, verifies the native ELF libraries, APK and AAB signatures, and `verify` requires independent hardware/Play evidence, an independent QA signature and a separately pinned public-key fingerprint for the exact artifacts. The CI negative tests intentionally reject missing production inputs and unattended publisher-key creation.
+
+Before enabling owner-triggered production automation, approve and integrate the actual native release source into main; provision the existing publisher key and audited release inputs through a protected signing environment; retain channel-specific DNS policy and exact-artifact independent QA verification. Then add the same owner-only, SHA-bound request bridge used by NabdhGram, Taqsi and Mawja, and ensure final artifacts are not labelled approved until verification succeeds. Do not invent keys, evidence or release secrets; do not bypass these gates. No production workflow has been activated here and no signing or publication was attempted.
