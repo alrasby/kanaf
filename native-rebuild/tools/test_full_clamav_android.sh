@@ -24,3 +24,10 @@ adb shell am instrument -w -r -e class "$scan#targetedRetryChecksOnlyItsSelected
   "${test_app_id}.test/androidx.test.runner.AndroidJUnitRunner" | tee -a android-runtime.txt
 grep -Eq 'OK \(2 tests\)' android-runtime.txt
 ! grep -Eq 'FAILURES|INSTRUMENTATION_FAILED' android-runtime.txt
+
+if [[ "${KANAF_TEST_SIGNED_HASH_FEED:-}" == "true" ]]; then
+  adb shell am instrument -w -r -e class com.kanaf.alrasby.SignedHashFeedChannelAndroidTest \
+    "${test_app_id}.test/androidx.test.runner.AndroidJUnitRunner" | tee -a android-runtime.txt
+  grep -Eq 'OK \(1 test\)' android-runtime.txt
+  ! grep -Eq 'FAILURES|INSTRUMENTATION_FAILED' android-runtime.txt
+fi

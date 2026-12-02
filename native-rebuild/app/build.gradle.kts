@@ -14,6 +14,8 @@ plugins {
 }
 val officialClamAssets = providers.gradleProperty("kanafOfficialClamAssets").orNull
     ?.let { project.file(it) }
+val signatureAssets = providers.gradleProperty("kanafSignatureAssets").orNull
+    ?.let { project.file(it) }
 val officialClamFiles = listOf("main.cvd", "daily.cvd", "bytecode.cvd")
 val officialClamDigests = officialClamAssets?.let { root ->
     officialClamFiles.map { name ->
@@ -37,6 +39,12 @@ val officialClamDigests = officialClamAssets?.let { root ->
 android {
     namespace = "com.kanaf.alrasby"
     officialClamAssets?.let { sourceSets.getByName("main").assets.srcDir(it) }
+    signatureAssets?.let { directory ->
+        require(directory.resolve("production_signatures.zip").isFile) {
+            "Missing signed signature bootstrap ZIP"
+        }
+        sourceSets.getByName("debug").assets.srcDir(directory)
+    }
     androidResources.noCompress += "cvd"
     compileSdk = 36
     ndkVersion = "27.2.12479018"
@@ -162,7 +170,9 @@ android {
                 val betaCandidate = providers.gradleProperty("kanafBetaCandidate").orNull == "true"
                 val preinstallTest = providers.gradleProperty("kanafPreinstallTest").orNull == "true"
                 val protectionTest = providers.gradleProperty("kanafProtectionTest").orNull == "true"
+                val signedUpdatesTest = providers.gradleProperty("kanafSignedUpdatesTest").orNull == "true"
                 applicationIdSuffix = when {
+                    signedUpdatesTest -> ".beta.signedupdates"
                     protectionTest -> ".beta.protection"
                     preinstallTest -> ".beta.preinstall"
                     betaCandidate -> ".beta"
@@ -174,6 +184,7 @@ android {
                     else -> ".fulltest"
                 }
                 manifestPlaceholders["kanafAppLabel"] = when {
+                    signedUpdatesTest -> "Kanaf Signed Updates Beta"
                     protectionTest -> "Kanaf Protection Beta"
                     preinstallTest -> "Kanaf Beta"
                     betaCandidate -> "Kanaf Beta"
@@ -183,7 +194,7 @@ android {
                     coverageTest -> "Kanaf Coverage Test"
                     else -> "Kanaf Test"
                 }
-                versionNameSuffix = if (betaCandidate || preinstallTest || protectionTest) "-beta" else "-full-clamav-test"
+                versionNameSuffix = if (betaCandidate || preinstallTest || protectionTest || signedUpdatesTest) "-beta" else "-full-clamav-test"
             }
         }
         getByName("release") {

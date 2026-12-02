@@ -1,7 +1,6 @@
 # Kanaf threat-feed publisher checklist
 
-This tooling prepares the **existing SHA-256 feed format** only. It does not
-turn the native EICAR-only ClamAV/YARA-X rules into a production antivirus.
+This tooling prepares the signed SHA-256 and threat-domain feeds.
 **Do not publish a release with the EICAR-only test fixture as a malware feed.**
 
 ## Publisher operation (offline only)
@@ -31,9 +30,13 @@ turn the native EICAR-only ClamAV/YARA-X rules into a production antivirus.
    tests (truncated download, tampered digest, wrong signer, rollback),
    inspection of the resulting signed APK/AAB, and real threat/benign evaluation.
 
-CI tests use short-lived synthetic **test** signing keys, generated only for
-fixture tests and discarded afterward. They are not production keys. The
-current debug build remains intentionally UNCONFIGURED for real updates.
+Fixture tests use short-lived synthetic keys. The **Kanaf Signed Updates Beta**
+also verifies the existing version-1 ESET seed (30 Android hashes) over HTTPS
+with its checked-in public key, bundles the verified ZIP, and exercises the
+live update endpoint in Android instrumentation. The 177 bundled Android rules
+remain available to the scanner. The seed endpoint is a public GitHub Raw URL
+controlled by the project. Use the production publisher's own trusted key and
+feed configuration for the Play and direct release builds.
 
 **Remaining external inputs:** legally licensed curated real-malware feed,
 publisher-owned offline key, independently validated threat samples and false
