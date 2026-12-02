@@ -29,11 +29,31 @@ version in subsequent publications.
 - Hash feed URL: `https://raw.githubusercontent.com/alrasby/kanaf/publisher-feeds/signatures.zip`
 - Domain feed URL: `https://raw.githubusercontent.com/alrasby/kanaf/publisher-feeds/domains.zip`
 
-The release build uses the public verification key and trusted URLs above.
+The official release wrapper `tools/build_approved_release.sh` pins the
+owner's public key from `rules/publisher/publisher-public.pem` and the stable
+hash feed URL. Its initial version floor defaults to 1. Enable the domain URL
+in release builds once a verified domain package is published.
 If another publisher key was already pinned in a build, a change of signer
 requires shipping a new app build with the new public key and testing its
 upgrade from the previously installed feed. Keep the APK signing credentials
 separate from the feed signing credentials.
+
+## Sign the initial Android hash package
+
+Run on the owner's trusted machine from the `native-rebuild` directory:
+
+```bash
+python3 tools/signed_feed.py export-bundled --output signatures.tsv
+python3 tools/signed_feed.py sign --database signatures.tsv \
+  --private-key "$HOME/kanaf-publisher/publisher-private.pem" --version 1 \
+  --output signatures.zip
+python3 tools/signed_feed.py verify --zip signatures.zip \
+  --public-key "$HOME/kanaf-publisher/publisher-public.pem"
+```
+
+The export checks the committed provenance and prepares the 177 currently
+bundled Android fingerprints. Publish the signed ZIP and retain the ESET
+BSD-2-Clause notices. The ZIP contains data and signature proof only.
 
 ## Publisher operation (offline only)
 
@@ -71,7 +91,7 @@ controlled by the project. Use the production publisher's own trusted key and
 feed configuration for the Play and direct release builds.
 
 **Remaining external inputs:** legally licensed curated real-malware feed,
-publisher-owned offline key, independently validated threat samples and false
+owner-signed production packages, independently validated threat samples and false
 positive results, hardware Android QA, Play Console sensitive permission
 declarations, and signed release approval.
 
