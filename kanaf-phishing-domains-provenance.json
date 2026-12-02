@@ -1,0 +1,14 @@
+{
+  "source": "CERT Polska Warning List",
+  "source_terms": "https://cert.pl/en/posts/2020/03/malicious_domains/",
+  "source_active": "https://hole.cert.pl/domains/v2/domains.txt",
+  "source_register": "https://hole.cert.pl/domains/v2/domains.csv",
+  "prepared_at_utc": "2026-12-02T15:23:04+00:00",
+  "registered_since_utc": "2026-11-25T15:23:04+00:00",
+  "entries": 5017,
+  "excluded": {},
+  "payload_sha256": "861cbf24afffb31a37e15d7a9d2a8aa22ca52f42f0d1445a295ef466c2f477a2",
+  "active_source_sha256": "0a98cd856edc428cd3bd21fdf54b6e47aaa100c5b5f59efbc707c4730ae9931a",
+  "register_source_sha256": "d449605e5be6b3e8a8837dfd44258e09f8c081cada70132a19bf42edfdc36d7f",
+  "notes": "Intersection with the active registry; exact listed hostnames; syntax, public suffix and selected shared hosting root exclusions. CERT Polska describes coverage focused on attacks against Polish internet users."
+}
