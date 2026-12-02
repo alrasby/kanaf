@@ -21,6 +21,7 @@ if [[ "$action" == status || "$action" == build ]]; then
   encoded_key="$(openssl pkey -pubin -in "$publisher_key" -outform DER | openssl base64 -A)"
   export ORG_GRADLE_PROJECT_kanafSignaturePublicKeyBase64="$encoded_key"
   export ORG_GRADLE_PROJECT_kanafSignatureFeedHttpsUrl="https://raw.githubusercontent.com/alrasby/kanaf/publisher-feeds/signatures.zip"
+  export ORG_GRADLE_PROJECT_kanafDomainFeedHttpsUrl="https://raw.githubusercontent.com/alrasby/kanaf/publisher-feeds/domains.zip"
   export ORG_GRADLE_PROJECT_kanafSignatureMinVersion="${ORG_GRADLE_PROJECT_kanafSignatureMinVersion:-1}"
 fi
 

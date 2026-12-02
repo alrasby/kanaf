@@ -17,6 +17,7 @@ jobs:
     timeout-minutes: 40
     env:
       KANAF_PUBLISHER_HASH_FEED_URL: https://raw.githubusercontent.com/alrasby/kanaf/publisher-feeds/signatures.zip
+      KANAF_PUBLISHER_DOMAIN_FEED_URL: https://raw.githubusercontent.com/alrasby/kanaf/publisher-feeds/domains.zip
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -57,7 +58,7 @@ jobs:
             LC_ALL=C sigtool --info "$database" | awk '/^(Build time|Version|Signatures):/'
             LC_ALL=C sigtool --list-sigs="$database" | awk '/^Andr\./ { count++ } END { print "Andr. signature names: " count+0 }'
           done | tee "$GITHUB_WORKSPACE/CLAMAV-DATABASES.txt"
-      - name: Verify and stage the signed Android hash feed
+      - name: Verify the publisher feeds and stage the initial hash database
         run: |
           set -euo pipefail
           root=native-rebuild
@@ -71,6 +72,12 @@ jobs:
           printf '%s\n' "$proof"
           [[ "$proof" =~ ^Verified\ signed\ feed\ version=([1-9][0-9]*)\ sha256=[0-9a-f]{64}$ ]]
           enabled_version="${BASH_REMATCH[1]}"
+          domain_feed="$RUNNER_TEMP/kanaf-domains.zip"
+          domain_status="$(curl --fail --silent --show-error --proto '=https' --max-time 45 \
+            --retry 2 --max-filesize 2113536 --output "$domain_feed" --write-out '%{http_code}' \
+            "$KANAF_PUBLISHER_DOMAIN_FEED_URL")"
+          test "$domain_status" = 200
+          python3 "$root/tools/signed_feed.py" verify --domains --zip "$domain_feed" --public-key "$public_key"
           mkdir -p "$RUNNER_TEMP/kanaf-feed-assets"
           install -m 644 "$feed" "$RUNNER_TEMP/kanaf-feed-assets/production_signatures.zip"
           encoded_key="$(openssl pkey -pubin -in "$public_key" -outform DER | openssl base64 -A)"
@@ -78,6 +85,7 @@ jobs:
             printf 'ORG_GRADLE_PROJECT_kanafSignaturePublicKeyBase64=%s\n' "$encoded_key"
             printf 'ORG_GRADLE_PROJECT_kanafSignatureMinVersion=%s\n' "$enabled_version"
             printf 'ORG_GRADLE_PROJECT_kanafSignatureFeedHttpsUrl=%s\n' "$KANAF_PUBLISHER_HASH_FEED_URL"
+            printf 'ORG_GRADLE_PROJECT_kanafDomainFeedHttpsUrl=%s\n' "$KANAF_PUBLISHER_DOMAIN_FEED_URL"
           } >> "$GITHUB_ENV"
       - name: Build, test, and verify APK
         run: |
@@ -101,8 +109,8 @@ jobs:
           tools="$ANDROID_HOME/build-tools/35.0.0"
           "$tools/apksigner" verify "$apk"
           "$tools/aapt2" dump badging "$apk" > "$RUNNER_TEMP/kanaf-badging.txt"
-          grep -F "package: name='com.kanaf.alrasby.beta.publisher'" "$RUNNER_TEMP/kanaf-badging.txt"
-          grep -F "application-label:'Kanaf Publisher Beta'" "$RUNNER_TEMP/kanaf-badging.txt"
+          grep -F "package: name='com.kanaf.alrasby.beta.phishing'" "$RUNNER_TEMP/kanaf-badging.txt"
+          grep -F "application-label:'Kanaf Phishing Protection Beta'" "$RUNNER_TEMP/kanaf-badging.txt"
           "$tools/zipalign" -c -P 16 4 "$apk"
           for name in main daily bytecode; do
             expected="$(sha256sum "$RUNNER_TEMP/clamav-assets/official-clamav/$name.cvd" | cut -d' ' -f1)"
@@ -130,8 +138,8 @@ jobs:
       - name: Exercise the packaged ARM64 scanners on Android
         uses: reactivecircus/android-emulator-runner@v2
         env:
-          KANAF_TEST_APP_ID: com.kanaf.alrasby.beta.publisher
-          KANAF_TEST_SIGNED_HASH_FEED: 'true'
+          KANAF_TEST_APP_ID: com.kanaf.alrasby.beta.phishing
+          KANAF_TEST_SIGNED_PUBLISHER_FEEDS: 'true'
         with:
           api-level: 35
           target: google_apis

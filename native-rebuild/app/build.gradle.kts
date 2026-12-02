@@ -172,7 +172,7 @@ android {
                 val protectionTest = providers.gradleProperty("kanafProtectionTest").orNull == "true"
                 val signedUpdatesTest = providers.gradleProperty("kanafSignedUpdatesTest").orNull == "true"
                 applicationIdSuffix = when {
-                    signedUpdatesTest -> ".beta.publisher"
+                    signedUpdatesTest -> ".beta.phishing"
                     protectionTest -> ".beta.protection"
                     preinstallTest -> ".beta.preinstall"
                     betaCandidate -> ".beta"
@@ -184,7 +184,7 @@ android {
                     else -> ".fulltest"
                 }
                 manifestPlaceholders["kanafAppLabel"] = when {
-                    signedUpdatesTest -> "Kanaf Publisher Beta"
+                    signedUpdatesTest -> "Kanaf Phishing Protection Beta"
                     protectionTest -> "Kanaf Protection Beta"
                     preinstallTest -> "Kanaf Beta"
                     betaCandidate -> "Kanaf Beta"

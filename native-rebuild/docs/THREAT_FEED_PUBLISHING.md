@@ -30,9 +30,8 @@ version in subsequent publications.
 - Domain feed URL: `https://raw.githubusercontent.com/alrasby/kanaf/publisher-feeds/domains.zip`
 
 The official release wrapper `tools/build_approved_release.sh` pins the
-owner's public key from `rules/publisher/publisher-public.pem` and the stable
-hash feed URL. Its initial version floor defaults to 1. Enable the domain URL
-in release builds once a verified domain package is published.
+owner's public key from `rules/publisher/publisher-public.pem` and both
+feed URLs. Its initial hash-feed version floor defaults to 1.
 If another publisher key was already pinned in a build, a change of signer
 requires shipping a new app build with the new public key and testing its
 upgrade from the previously installed feed. Keep the APK signing credentials
@@ -82,11 +81,13 @@ BSD-2-Clause notices. The ZIP contains data and signature proof only.
    tests (truncated download, tampered digest, wrong signer, rollback),
    inspection of the resulting signed APK/AAB, and real threat/benign evaluation.
 
-Fixture tests use short-lived synthetic keys. The **Kanaf Publisher Beta**
-pins the owner's public key, verifies the live signed Android hash feed
-before packaging it, and checks the live endpoint in Android instrumentation.
-The initial publisher-signed release contains all 177 bundled Android
-fingerprints. The separate domain feed awaits reviewed, signed data.
+Fixture tests use short-lived synthetic keys. The **Kanaf Phishing Protection Beta**
+pins the owner's public key, verifies both live signed feeds, bundles the
+verified hash database, and downloads the hash and domain feeds in Android
+instrumentation. The initial release has 177 Android fingerprints and 5,017
+recently registered CERT Polska warning-list hostnames. See the
+publisher-feeds branch for domain provenance. Publish refreshed signed
+snapshots to reflect additions and removals in the upstream list.
 
 **Remaining external inputs:** independently validated efficacy and false
 positive results, hardware Android QA, Play Console sensitive permission
