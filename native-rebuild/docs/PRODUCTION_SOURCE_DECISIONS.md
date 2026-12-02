@@ -77,19 +77,34 @@ Wi-Fi-to-cellular handoff remains necessary.
 
 ## 5. Owner-controlled private signing key (not stored in Git)
 
-Run exclusively on a trusted publisher-controlled Linux/macOS terminal:
+Create the app-signing identity on the publisher's machine, outside the repo.
+These commands work from `native-rebuild` in Bash, including Git Bash on
+Windows with JDK 17's `keytool` on PATH.
+
 ```sh
-cd native-rebuild
-KANAF_SIGNER_PRIVATE_DIR=/absolute/path/outside/repository \
-  bash tools/create_owner_signing_key.sh play-upload
+KANAF_SIGNER_PRIVATE_DIR="$HOME/kanaf-app-signing" \
+  bash tools/create_owner_signing_key.sh direct-app
+keytool -exportcert -rfc -alias kanaf-direct-app \
+  -keystore "$HOME/kanaf-app-signing/kanaf-direct-app.p12" \
+  -file "$HOME/kanaf-app-signing/kanaf-app-signing-public.pem"
 ```
-The script prompts for a password (no command-line or repository secrets),
-will not overwrite a key or generate one in CI, and outputs only a local
-PKCS12 file. A separate `direct-app` purpose may be selected, but beware:
-if Play App Signing uses a different app-signing certificate from direct
-distribution under the SAME package name, users cannot install one APK
-over the other as a normal update. Set a cross-store identity strategy
-BEFORE publishing. Never disclose the private key or password in chat.
+
+Use this owner-controlled app-signing key to sign direct-distribution APKs.
+During the first Play App Signing enrollment, choose to supply this same
+app-signing key through Google's encrypted import process. Create a separate
+`play-upload` key with the same script to authenticate Play uploads. The APK
+installed by Play is signed by Play with the imported app-signing key.
+Retain the key file and password with the publisher. The public certificate
+can be shared.
+
+For subsequent releases retain `com.kanaf.alrasby`, retain the app-signing
+certificate and increase `versionCode`. Pin the public signing certificate
+digest in `KANAF_APP_SIGNING_CERT_SHA256`; the direct build rejects an APK
+with a different signer. Test update identity with `verify-update OLD.apk
+NEW.apk` and compare the actual Play-delivered and direct APKs via
+`verify-channel-identity DIRECT.apk PLAY-DELIVERED.apk` in
+`tools/build_approved_release.sh`. Public debug APKs with different package
+names or certificates require a separate initial installation.
 
 Google documentation:
 https://developer.android.com/studio/publish/app-signing

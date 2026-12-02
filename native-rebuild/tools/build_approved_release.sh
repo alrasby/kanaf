@@ -25,11 +25,52 @@ if [[ "$action" == status || "$action" == build ]]; then
   export ORG_GRADLE_PROJECT_kanafSignatureMinVersion="${ORG_GRADLE_PROJECT_kanafSignatureMinVersion:-1}"
 fi
 
+apk_identity() {
+  local apk="$1" tools listing verification certificate version
+  tools="${ANDROID_HOME:?set trusted Android SDK}/build-tools/35.0.0"
+  listing="$("$tools/aapt2" dump badging "$apk")" || return
+  version="$(sed -n "s/^package: name='com[.]kanaf[.]alrasby' versionCode='\([1-9][0-9]*\)'.*/\1/p" <<< "$listing")"
+  if [[ ! "$version" =~ ^[1-9][0-9]*$ ]]; then
+    echo "Unexpected Kanaf application ID or version code: $apk" >&2
+    return 2
+  fi
+  verification="$("$tools/apksigner" verify --min-sdk-version 26 --print-certs "$apk")" || return
+  certificate="$(awk -F': ' '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print tolower($2)}' <<< "$verification")"
+  if [[ ! "$certificate" =~ ^[0-9a-f]{64}$ ]]; then
+    echo "Expected exactly one valid app-signing certificate: $apk" >&2
+    return 2
+  fi
+  printf '%s %s\n' "$certificate" "$version"
+}
+
+pinned_certificate() {
+  local expected="${KANAF_APP_SIGNING_CERT_SHA256:-}"
+  expected="${expected,,}"
+  if [[ ! "$expected" =~ ^[0-9a-f]{64}$ ]]; then
+    echo "Set KANAF_APP_SIGNING_CERT_SHA256 to the publisher's public app-signing certificate digest." >&2
+    return 2
+  fi
+  printf '%s\n' "$expected"
+}
+
+verify_pinned_apk() {
+  local apk="$1" expected="$2" identity
+  identity="$(apk_identity "$apk")" || return
+  if [[ "${identity% *}" != "$expected" ]]; then
+    echo "App-signing identity mismatch: $apk" >&2
+    return 2
+  fi
+  printf '%s\n' "${identity##* }"
+}
+
 case "$action" in
   status)
     python3 tools/release_input_inventory.py --distribution "$channel"
     ;;
   build)
+    if [[ "$channel" == direct ]]; then
+      expected_app_signer="$(pinned_certificate)"
+    fi
     # Do not allow Gradle or signing to run at all if key materials and
     # independently audited production input files are not present.
     python3 tools/release_input_inventory.py --distribution "$channel" --strict
@@ -69,7 +110,11 @@ case "$action" in
     aab="app/build/outputs/bundle/release/app-release.aab"
     [[ -s "$apk" && -s "$aab" ]] ||
       { echo "KANAF_RELEASE_BLOCKED: missing signed APK/AAB" >&2; exit 2; }
-    apksigner verify --min-sdk-version 26 --verbose --print-certs "$apk" >/dev/null
+    if [[ "$channel" == direct ]]; then
+      verify_pinned_apk "$apk" "$expected_app_signer" >/dev/null
+    else
+      apksigner verify --min-sdk-version 26 --verbose --print-certs "$apk" >/dev/null
+    fi
     signed_output="$(jarsigner -verify -verbose -certs "$aab")"
     if [[ "$signed_output" != *"jar verified."* ||
           "$signed_output" == *"unsigned entries"* ]]; then
@@ -100,22 +145,24 @@ case "$action" in
     ;;
   verify-channel-identity)
     [[ "$#" -eq 3 ]] || { echo "Usage: $0 verify-channel-identity DIRECT.apk PLAY-DELIVERED.apk" >&2; exit 2; }
-    : "${KANAF_APP_SIGNING_CERT_SHA256:?pinned public app signer SHA-256 is required}"
-    tools="${ANDROID_HOME:?set trusted Android SDK}/build-tools/35.0.0"
-    expected="${KANAF_APP_SIGNING_CERT_SHA256,,}"
-    [[ "$expected" =~ ^[0-9a-f]{64}$ ]] || { echo "Invalid public signer digest" >&2; exit 2; }
-    for apk in "$2" "$3"; do
-      package_listing="$("$tools/aapt2" dump badging "$apk")"
-      grep -Fq "package: name='com.kanaf.alrasby'" <<< "$package_listing" ||
-        { echo "Unexpected Kanaf application ID: $apk" >&2; exit 2; }
-      verification="$("$tools/apksigner" verify --min-sdk-version 26 --print-certs "$apk")"
-      cert="$(awk -F': ' '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print tolower($2)}' <<< "$verification")"
-      [[ "$cert" = "$expected" ]] || { echo "Signing identity mismatch: $apk" >&2; exit 2; }
-    done
-    echo "Both APKs use the pinned Kanaf application ID and app signing certificate."
+    expected="$(pinned_certificate)"
+    verify_pinned_apk "$2" "$expected" >/dev/null
+    verify_pinned_apk "$3" "$expected" >/dev/null
+    echo "Both APKs use the pinned Kanaf application ID and app-signing certificate."
+    ;;
+  verify-update)
+    [[ "$#" -eq 3 ]] || { echo "Usage: $0 verify-update INSTALLED.apk NEW.apk" >&2; exit 2; }
+    expected="$(pinned_certificate)"
+    old_version="$(verify_pinned_apk "$2" "$expected")"
+    new_version="$(verify_pinned_apk "$3" "$expected")"
+    if (( new_version <= old_version )); then
+      echo "Update version code must increase ($old_version -> $new_version)." >&2
+      exit 2
+    fi
+    echo "APK update identity verified ($old_version -> $new_version)."
     ;;
   *)
-    echo "Usage: tools/build_approved_release.sh [status|build|verify|verify-channel-identity]" >&2
+    echo "Usage: tools/build_approved_release.sh [status|build|verify|verify-channel-identity|verify-update]" >&2
     exit 2
     ;;
 esac
