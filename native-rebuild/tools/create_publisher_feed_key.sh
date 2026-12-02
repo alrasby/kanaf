@@ -26,8 +26,16 @@ fi
 
 # A directory that already exists can contain the active publisher identity.
 mkdir -m 700 -- "$directory"
+temporary=
+cleanup() {
+  local status=$?
+  [[ -z "$temporary" ]] || rm -rf -- "$temporary"
+  if (( status != 0 )); then
+    rmdir -- "$directory" 2>/dev/null || true
+  fi
+}
+trap cleanup EXIT
 temporary="$(mktemp -d "$directory/.init.XXXXXX")"
-trap 'rm -rf -- "$temporary"' EXIT
 openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 \
   -aes-256-cbc -out "$temporary/publisher-private.pem"
 # OpenSSL prompts for the private-key passphrase so a second entry confirms it
