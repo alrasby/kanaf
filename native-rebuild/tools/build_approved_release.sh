@@ -15,7 +15,7 @@ if [[ "$channel" != play && "$channel" != direct ]]; then
   exit 2
 fi
 
-if [[ "$action" == status || "$action" == build ]]; then
+if [[ "$action" == status || "$action" == build || "$action" == prepare-inputs ]]; then
   # Use the owner key pinned in source, without trusting key material from the feed host.
   publisher_key="rules/publisher/publisher-public.pem"
   encoded_key="$(openssl pkey -pubin -in "$publisher_key" -outform DER | openssl base64 -A)"
@@ -23,7 +23,36 @@ if [[ "$action" == status || "$action" == build ]]; then
   export ORG_GRADLE_PROJECT_kanafSignatureFeedHttpsUrl="https://raw.githubusercontent.com/alrasby/kanaf/publisher-feeds/signatures.zip"
   export ORG_GRADLE_PROJECT_kanafDomainFeedHttpsUrl="https://raw.githubusercontent.com/alrasby/kanaf/publisher-feeds/domains.zip"
   export ORG_GRADLE_PROJECT_kanafSignatureMinVersion="${ORG_GRADLE_PROJECT_kanafSignatureMinVersion:-1}"
+  export ORG_GRADLE_PROJECT_kanafReleaseVersionCode="${ORG_GRADLE_PROJECT_kanafReleaseVersionCode:-2}"
+  export ORG_GRADLE_PROJECT_kanafReleaseVersionName="${ORG_GRADLE_PROJECT_kanafReleaseVersionName:-1.0}"
+  provenance=app/src/main/assets/native_rules_provenance.json
+  ORG_GRADLE_PROJECT_kanafNativeClamRuleSha256="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["assets"]["production_clamav.hsb"])' "$provenance")"
+  ORG_GRADLE_PROJECT_kanafNativeYaraRuleSha256="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["assets"]["production_yara.yar"])' "$provenance")"
+  export ORG_GRADLE_PROJECT_kanafNativeClamRuleSha256 ORG_GRADLE_PROJECT_kanafNativeYaraRuleSha256
+  export ORG_GRADLE_PROJECT_kanafSignatureAssets="${ORG_GRADLE_PROJECT_kanafSignatureAssets:-$root/app/build/verified-publisher-assets}"
 fi
+
+prepare_feed() {
+  local url="$1" max_bytes="$2" output="$3" code
+  code="$(curl --fail --silent --show-error --proto '=https' --max-time 45 \
+    --retry 2 --max-filesize "$max_bytes" --output "$output" --write-out '%{http_code}' "$url")"
+  [[ "$code" == 200 ]]
+}
+
+prepare_publisher_inputs() (
+  set -euo pipefail
+  local destination="$ORG_GRADLE_PROJECT_kanafSignatureAssets" temporary
+  mkdir -p -- "$destination"
+  temporary="$(mktemp -d "$destination/.publisher.XXXXXX")"
+  trap 'rm -rf -- "$temporary"' EXIT
+
+  prepare_feed "$ORG_GRADLE_PROJECT_kanafSignatureFeedHttpsUrl" 33570816 "$temporary/production_signatures.zip"
+  prepare_feed "$ORG_GRADLE_PROJECT_kanafDomainFeedHttpsUrl" 2113536 "$temporary/domains.zip"
+  python3 tools/signed_feed.py verify --zip "$temporary/production_signatures.zip" --public-key "$publisher_key"
+  python3 tools/signed_feed.py verify --domains --zip "$temporary/domains.zip" --public-key "$publisher_key"
+  # Retain the package only after both distributions' update feeds validate.
+  mv -- "$temporary/production_signatures.zip" "$destination/production_signatures.zip"
+)
 
 apk_identity() {
   local apk="$1" tools listing verification certificate version
@@ -72,10 +101,15 @@ case "$action" in
   status)
     python3 tools/release_input_inventory.py --distribution "$channel"
     ;;
+  prepare-inputs)
+    prepare_publisher_inputs
+    python3 tools/release_input_inventory.py --distribution "$channel"
+    ;;
   build)
     if [[ "$channel" == direct ]]; then
       expected_app_signer="$(pinned_certificate)"
     fi
+    prepare_publisher_inputs
     # Do not allow Gradle or signing to run at all if key materials and
     # independently audited production input files are not present.
     python3 tools/release_input_inventory.py --distribution "$channel" --strict
@@ -167,7 +201,7 @@ case "$action" in
     echo "APK update identity verified ($old_version -> $new_version)."
     ;;
   *)
-    echo "Usage: tools/build_approved_release.sh [status|build|verify|verify-channel-identity|verify-update]" >&2
+    echo "Usage: tools/build_approved_release.sh [status|prepare-inputs|build|verify|verify-channel-identity|verify-update]" >&2
     exit 2
     ;;
 esac

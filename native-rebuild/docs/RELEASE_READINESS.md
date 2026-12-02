@@ -1,15 +1,17 @@
 # Kanaf release readiness — production approval gate
 
-Current decision: **BLOCKED (development preview)**. No release approval or PR
-merge until the following independently grounded evidence is attached.
+Current decision: **Production publication pending.** Owner-device candidates
+are available. Publisher-signed hash and domain channels are live. A qualified
+release requires the signed app, the independent evidence below and the
+applicable distribution approval.
 
 | Gate | Required independently verifiable evidence | Current status |
 | --- | --- | --- |
 | ClamAV 1.4.6 + YARA-X 0.13.0 native ARM64 | Real ARM64 hardware, EICAR/benign and representative licensed malware/cleanware fixtures, 0 crashes; per-engine positive/negative outcomes | Translated ARM64 emulator EICAR passed; hardware and real corpus pending |
-| Publisher-signed native production rules | Independently sourced and audited ClamAV NDB + YARA-X YAR, pinned SHA-256 in APK; no EICAR-only verdicts | Release scanner now demands pinned production assets and fails INCOMPLETE if missing; real rules not provided |
-| First-run signed threat feed | Publisher-signed ZIP containing curated SHA-256 rules included at build, pinned RSA public key and anti-rollback, verified AtomicFile installation | Bootstrapping implemented and Android signing/tamper tests added; no production feed/key provided |
+| Publisher-signed native production rules | Independently sourced and audited ClamAV NDB + YARA-X YAR, pinned SHA-256 in APK; no EICAR-only verdicts | Real ClamAV and YARA-X rules shipped and pinned; independent efficacy review remains pending |
+| First-run signed threat feed | Publisher-signed ZIP containing curated SHA-256 rules included at build, pinned RSA public key and anti-rollback, verified AtomicFile installation | Live owner-signed hash feed and pinned public key verified on Android |
 | Fail-closed release preflight | Independently signed QA asset attestation, fully signed malware model, audited native rules, publisher threat feed, owner keystore; final signed-APK digest and physical QA | Gradle release now refuses missing inputs; signing and QA keys must be provisioned externally |
-| Production threat signatures | Legal redistribution/provenance per record; actual non-EICAR signatures; independent signed RSA publisher key, secure storage, HTTPS feed and rollback/tamper/revocation tests | Offline publisher tool and test-only signed fixtures pass; **no production database/key** |
+| Production threat signatures | Legal redistribution/provenance per record; actual non-EICAR signatures; independent signed RSA publisher key, secure storage, HTTPS feed and rollback/tamper/revocation tests | Live owner-signed Android hashes and phishing domains verified; independent corpus and ongoing domain refresh remain pending |
 | Device scan coverage | APK base/splits; Android 8–latest with different permissions, accessible shared storage, large files, archives, timeouts, cancellation, race/snapshot changes, no file deletion | Bounded app scan and consensus code covered in CI; physical devices and real coverage evaluation pending |
 | False-positive/false-negative calibration | Independent labeled threat+benign datasets with privacy-safe sourcing; measure specificity, sensitivity, precision and broken/unknown rates; document non-overlap | No licensed independent corpus/benchmarks |
 | Kanaf AI | Signed real on-device model, independent labeled Android corpus, train/test split and leakage prevention, per-device latency/battery/accuracy evidence | Signed loader and manual APK inference wired to UI; **unavailable** without externally validated signed weights and independent corpus |
@@ -18,7 +20,7 @@ merge until the following independently grounded evidence is attached.
 | Security/privacy/licensing | Current license obligations for ClamAV, YARA-X and each signature feed; secure native dependencies; data minimization, threat feed key rotation, secure updates and rollback | Pending legal/security reviews |
 | Android 16 KiB page compatibility | PT_LOAD 16 KiB ELF segments for every packaged ARM64 .so, 16 KiB ZIP alignment, device runtime | New ClamAV/YARA-X/CMake linker flags and APK validation gate; final artifact CI and 16 KiB device run pending |
 | Google Play API targeting | New/updated Android phone apps must target API 36; verify edge-to-edge, permissions and window sizing | API 36 configured, CI and physical-device acceptance pending |
-| Release signing | Owner-controlled production keystore (never committed), reproducible vetted signed AAB/APK, manifest assertions and artifact digest/attestation | Debug APK CI only; no production approval |
+| Release signing | Owner-controlled production keystore (never committed), reproducible vetted signed AAB/APK, manifest assertions and artifact digest/attestation | Owner public certificate pinned; unsigned owner candidates built in CI; private signing and production approval pending |
 | Visual/device acceptance | RTL and LTR, fonts, TalkBack, dynamic scaling, 48dp targets, dark/light, weak/medium devices, one-tap scan/DNS onboarding | Emulator UI tests pass; physical visual sign-off pending |
 
 Hard rules:
@@ -46,7 +48,7 @@ Release publisher inputs must be provided outside source control:
 - `-PkanafSignaturePublicKeyBase64=<publisher RSA SPKI DER Base64>`,
   `-PkanafSignatureMinVersion=<positive monotonically increasing version>`,
   `-PkanafSignatureFeedHttpsUrl=https://<publisher>/...zip`;
-  `src/main/assets/production_signatures.zip` must be signed and contain
+  the `production_signatures.zip` staged by the release wrapper must be signed and contain
   **real independently audited** non-EICAR signatures.
 - `src/main/assets/production_clamav.hsb`,
   `src/main/assets/production_yara.yar`, and
@@ -129,6 +131,9 @@ Only the publisher's **protected local/signing environment** can run this.
 - `status`: show the presence/absence of signed production inputs, trusted
   publisher keys, offline QA attestation and packaged ARM64 libraries; never
   prints key content or passwords. File presence **does not certify** a signature.
+- `prepare-inputs`: fetch both publisher feeds, verify their signatures against
+  the committed public key, stage the hash feed for the APK, and report missing
+  release inputs. Does not need a private key.
 - `build`: after the external real inputs are provisioned, run the strict
   Gradle production gate, build a fully **signed** Release APK **and** AAB,
   confirm APK v2/v3 and AAB JAR signatures, and print both SHA-256 hashes.
@@ -171,5 +176,6 @@ requires real malware/benign validation, physical-device QA, signed assets,
 security review and licensed signatures. A direct APK must never be presented
 as a Play-compatible binary.
 
-No release is currently approved: these external inputs and production
-signatures have not been supplied or demonstrated in the repository.
+The repository now pins both the threat-feed public key and the app-signing
+certificate. Independent QA, validated signed model inputs and the publisher
+keystore are still needed before the production release can be approved.

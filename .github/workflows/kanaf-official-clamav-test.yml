@@ -105,7 +105,7 @@ jobs:
           bash native-rebuild/tools/gradle_retry_429.sh -p native-rebuild --no-daemon -I "$init_script" \
             -PkanafOfficialClamAssets="$RUNNER_TEMP/clamav-assets" -PkanafArm64Runtime=true \
             -PkanafSignedUpdatesTest=true -PkanafSignatureAssets="$RUNNER_TEMP/kanaf-feed-assets" \
-            -PkanafOwnerCandidate=true \
+            -PkanafOwnerCandidate=true -PkanafReleaseVersionCode=2 \
             :app:assembleDebug :app:testDebugUnitTest :app:assembleDebugAndroidTest :app:assembleOwnerCandidate
           apk="Kanaf-Full-ClamAV-${GITHUB_SHA:0:7}-arm64.apk"
           cp native-rebuild/app/build/outputs/apk/debug/app-debug.apk "$apk"
@@ -140,7 +140,7 @@ jobs:
           cp native-rebuild/app/build/outputs/apk/ownerCandidate/app-ownerCandidate-unsigned.apk "$candidate"
           tools="$ANDROID_HOME/build-tools/35.0.0"
           "$tools/aapt2" dump badging "$candidate" > "$RUNNER_TEMP/kanaf-owner-badging.txt"
-          grep -E "^package: name='com[.]kanaf[.]alrasby' versionCode='1' versionName='[^']+-owner-test'" "$RUNNER_TEMP/kanaf-owner-badging.txt"
+          grep -E "^package: name='com[.]kanaf[.]alrasby' versionCode='2' versionName='[^']+-owner-test'" "$RUNNER_TEMP/kanaf-owner-badging.txt"
           grep -F "application-label:'Kanaf Owner Test'" "$RUNNER_TEMP/kanaf-owner-badging.txt"
           if grep -Fxq application-debuggable "$RUNNER_TEMP/kanaf-owner-badging.txt"; then exit 1; fi
           ! "$tools/apksigner" verify "$candidate"

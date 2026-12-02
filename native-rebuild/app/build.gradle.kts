@@ -56,6 +56,7 @@ android {
             "Missing signed signature bootstrap ZIP"
         }
         sourceSets.getByName("debug").assets.srcDir(directory)
+        sourceSets.getByName("release").assets.srcDir(directory)
     }
     androidResources.noCompress += "cvd"
     compileSdk = 36
@@ -350,7 +351,7 @@ val verifyKanafProductionInputs = tasks.register("verifyKanafProductionInputs") 
             lines[2].contains("synthetic", true) || lines[2].contains("pilot", true)) {
             block("production-model-format-or-provenance-invalid")
         }
-        val feedFile = fileRoot.resolve("production_signatures.zip")
+        val feedFile = (signatureAssets ?: fileRoot).resolve("production_signatures.zip")
         if (!feedFile.isFile || feedFile.length() !in 1L..(32L * 1024 * 1024 + 16384))
             block("missing-or-oversized-signed-threat-feed")
         val database: ByteArray

@@ -33,6 +33,11 @@ if [[ "${KANAF_TEST_SIGNED_PUBLISHER_FEEDS:-}" == "true" ]]; then
 fi
 
 if [[ -n "${KANAF_TEST_OWNER_CANDIDATE:-}" ]]; then
+  release_features="com.kanaf.alrasby.DnsFilterAndroidTest,com.kanaf.alrasby.VaultAndroidKeyStoreTest,com.kanaf.alrasby.KanafUiPreferencesAndroidTest,com.kanaf.alrasby.ProtectionFeaturesAndroidTest#androidPackagePermissionAndSigningEvidenceCanBeRead"
+  adb shell am instrument -w -r -e class "$release_features" \
+    "${test_app_id}.test/androidx.test.runner.AndroidJUnitRunner" | tee -a android-runtime.txt
+  tail -n 8 android-runtime.txt | grep -Eq 'OK \(5 tests\)'
+  ! grep -Eq 'FAILURES|INSTRUMENTATION_FAILED' android-runtime.txt
   candidate_test="$(mktemp -d)"
   trap 'rm -rf -- "$candidate_test"' EXIT
   signed_candidate="$candidate_test/owner-candidate-emulator-only.apk"

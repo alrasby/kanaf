@@ -40,8 +40,10 @@ def inventory(root: Path, distribution: str, environ=None):
     assets = root / "app/src/main/assets"
     native = root / "app/src/main/jniLibs/arm64-v8a"
     checks = {}
+    staged_signatures = environ.get("ORG_GRADLE_PROJECT_kanafSignatureAssets")
+    signatures = Path(staged_signatures) if staged_signatures else assets
     for name in ASSETS:
-        path = assets / name
+        path = (signatures if name == "production_signatures.zip" else assets) / name
         checks["asset:" + name] = path.is_file() and path.stat().st_size > 0
     for name in NATIVE:
         path = native / name
