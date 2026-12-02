@@ -31,3 +31,19 @@ if [[ "${KANAF_TEST_SIGNED_PUBLISHER_FEEDS:-}" == "true" ]]; then
   tail -n 8 android-runtime.txt | grep -Eq 'OK \(2 tests\)'
   ! grep -Eq 'FAILURES|INSTRUMENTATION_FAILED' android-runtime.txt
 fi
+
+if [[ -n "${KANAF_TEST_OWNER_CANDIDATE:-}" ]]; then
+  candidate_test="$(mktemp -d)"
+  trap 'rm -rf -- "$candidate_test"' EXIT
+  signed_candidate="$candidate_test/owner-candidate-emulator-only.apk"
+  "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign \
+    --ks "${ANDROID_USER_HOME:-$HOME/.android}/debug.keystore" --ks-key-alias androiddebugkey \
+    --ks-pass pass:android --key-pass pass:android --out "$signed_candidate" "$KANAF_TEST_OWNER_CANDIDATE"
+  adb install "$signed_candidate"
+  launch="$(adb shell am start -W -n com.kanaf.alrasby/.MainActivity | tr -d '\r')"
+  printf '%s\n' "$launch" | tee -a android-runtime.txt
+  grep -Fxq 'Status: ok' <<< "$launch"
+  sleep 2
+  adb shell pidof com.kanaf.alrasby >/dev/null
+  printf '%s\n' 'Non-debug owner candidate installed and launched on Android.' | tee -a android-runtime.txt
+fi

@@ -18,6 +18,16 @@ val officialClamAssets = providers.gradleProperty("kanafOfficialClamAssets").orN
     ?.let { project.file(it) }
 val signatureAssets = providers.gradleProperty("kanafSignatureAssets").orNull
     ?.let { project.file(it) }
+val ownerCandidate = providers.gradleProperty("kanafOwnerCandidate").orNull == "true"
+if (ownerCandidate) {
+    require(officialClamAssets != null && signatureAssets != null &&
+        (providers.gradleProperty("kanafSignatureMinVersion").orNull?.toLongOrNull() ?: 0L) > 0 &&
+        !providers.gradleProperty("kanafSignaturePublicKeyBase64").orNull.isNullOrBlank() &&
+        !providers.gradleProperty("kanafSignatureFeedHttpsUrl").orNull.isNullOrBlank() &&
+        !providers.gradleProperty("kanafDomainFeedHttpsUrl").orNull.isNullOrBlank()) {
+        "The owner candidate requires the official ClamAV assets and the signed publisher feeds."
+    }
+}
 val officialClamFiles = listOf("main.cvd", "daily.cvd", "bytecode.cvd")
 val officialClamDigests = officialClamAssets?.let { root ->
     officialClamFiles.map { name ->
@@ -202,6 +212,18 @@ android {
         getByName("release") {
             signingConfig = signingConfigs.getByName("kanafPublisher")
         }
+        if (ownerCandidate) {
+            create("ownerCandidate") {
+                initWith(getByName("release"))
+                signingConfig = null
+                versionNameSuffix = "-owner-test"
+                manifestPlaceholders["kanafAppLabel"] = "Kanaf Owner Test"
+                matchingFallbacks += "release"
+            }
+        }
+    }
+    if (ownerCandidate) {
+        sourceSets.getByName("ownerCandidate").assets.srcDir(requireNotNull(signatureAssets))
     }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions {

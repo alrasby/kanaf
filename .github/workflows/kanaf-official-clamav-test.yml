@@ -105,7 +105,8 @@ jobs:
           bash native-rebuild/tools/gradle_retry_429.sh -p native-rebuild --no-daemon -I "$init_script" \
             -PkanafOfficialClamAssets="$RUNNER_TEMP/clamav-assets" -PkanafArm64Runtime=true \
             -PkanafSignedUpdatesTest=true -PkanafSignatureAssets="$RUNNER_TEMP/kanaf-feed-assets" \
-            :app:assembleDebug :app:testDebugUnitTest :app:assembleDebugAndroidTest
+            -PkanafOwnerCandidate=true \
+            :app:assembleDebug :app:testDebugUnitTest :app:assembleDebugAndroidTest :app:assembleOwnerCandidate
           apk="Kanaf-Full-ClamAV-${GITHUB_SHA:0:7}-arm64.apk"
           cp native-rebuild/app/build/outputs/apk/debug/app-debug.apk "$apk"
           tools="$ANDROID_HOME/build-tools/35.0.0"
@@ -132,6 +133,32 @@ jobs:
             SHA256SUMS.txt
             CLAMAV-DATABASES.txt
             ANDROID-FEED-UNSIGNED.tsv
+      - name: Verify the unsigned owner candidate
+        run: |
+          set -euo pipefail
+          candidate="Kanaf-Owner-Candidate-arm64-unsigned.apk"
+          cp native-rebuild/app/build/outputs/apk/ownerCandidate/app-ownerCandidate-unsigned.apk "$candidate"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/aapt2" dump badging "$candidate" > "$RUNNER_TEMP/kanaf-owner-badging.txt"
+          grep -E "^package: name='com[.]kanaf[.]alrasby' versionCode='1' versionName='[^']+-owner-test'" "$RUNNER_TEMP/kanaf-owner-badging.txt"
+          grep -F "application-label:'Kanaf Owner Test'" "$RUNNER_TEMP/kanaf-owner-badging.txt"
+          if grep -Fxq application-debuggable "$RUNNER_TEMP/kanaf-owner-badging.txt"; then exit 1; fi
+          ! "$tools/apksigner" verify "$candidate"
+          "$tools/zipalign" -c -P 16 4 "$candidate"
+          unzip -p "$candidate" assets/production_signatures.zip | cmp - "$RUNNER_TEMP/kanaf-signatures.zip"
+          for name in main daily bytecode; do
+            unzip -p "$candidate" "assets/official-clamav/$name.cvd" |
+              cmp - "$RUNNER_TEMP/clamav-assets/official-clamav/$name.cvd"
+          done
+          sha256sum "$candidate" > OWNER-SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kanaf-owner-signing-candidate
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            Kanaf-Owner-Candidate-arm64-unsigned.apk
+            OWNER-SHA256SUMS.txt
       - name: Enable hardware acceleration on the ephemeral runner
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -142,6 +169,7 @@ jobs:
         env:
           KANAF_TEST_APP_ID: com.kanaf.alrasby.beta.phishing
           KANAF_TEST_SIGNED_PUBLISHER_FEEDS: 'true'
+          KANAF_TEST_OWNER_CANDIDATE: Kanaf-Owner-Candidate-arm64-unsigned.apk
         with:
           api-level: 35
           target: google_apis
