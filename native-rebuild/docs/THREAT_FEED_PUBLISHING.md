@@ -82,16 +82,13 @@ BSD-2-Clause notices. The ZIP contains data and signature proof only.
    tests (truncated download, tampered digest, wrong signer, rollback),
    inspection of the resulting signed APK/AAB, and real threat/benign evaluation.
 
-Fixture tests use short-lived synthetic keys. The **Kanaf Signed Updates Beta**
-also verifies the existing version-1 ESET seed (30 Android hashes) over HTTPS
-with its checked-in public key, bundles the verified ZIP, and exercises the
-live update endpoint in Android instrumentation. The 177 bundled Android rules
-remain available to the scanner. The seed endpoint is a public GitHub Raw URL
-controlled by the project. Use the production publisher's own trusted key and
-feed configuration for the Play and direct release builds.
+Fixture tests use short-lived synthetic keys. The **Kanaf Publisher Beta**
+pins the owner's public key, verifies the live signed Android hash feed
+before packaging it, and checks the live endpoint in Android instrumentation.
+The initial publisher-signed release contains all 177 bundled Android
+fingerprints. The separate domain feed awaits reviewed, signed data.
 
-**Remaining external inputs:** legally licensed curated real-malware feed,
-owner-signed production packages, independently validated threat samples and false
+**Remaining external inputs:** independently validated efficacy and false
 positive results, hardware Android QA, Play Console sensitive permission
 declarations, and signed release approval.
 

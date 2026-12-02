@@ -10,7 +10,7 @@ import org.junit.Test
 
 class SignedHashFeedChannelAndroidTest {
     @Test fun authenticatesBundledAndDownloadedHashDatabase() {
-        assumeTrue(BuildConfig.APPLICATION_ID.endsWith(".beta.signedupdates"))
+        assumeTrue(BuildConfig.APPLICATION_ID.endsWith(".beta.publisher"))
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val repository = SignatureRepository(context)
         val updater = ThreatRuleUpdater()
