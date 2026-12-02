@@ -36,8 +36,12 @@ if [[ -n "${KANAF_TEST_OWNER_CANDIDATE:-}" ]]; then
   candidate_test="$(mktemp -d)"
   trap 'rm -rf -- "$candidate_test"' EXIT
   signed_candidate="$candidate_test/owner-candidate-emulator-only.apk"
+  test_keystore="$candidate_test/emulator-test.p12"
+  keytool -genkeypair -storetype PKCS12 -keystore "$test_keystore" \
+    -alias emulator-test -keyalg RSA -keysize 2048 -validity 30 \
+    -dname 'CN=Kanaf emulator test only' -storepass android -noprompt
   "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign \
-    --ks "${ANDROID_USER_HOME:-$HOME/.android}/debug.keystore" --ks-key-alias androiddebugkey \
+    --ks "$test_keystore" --ks-key-alias emulator-test \
     --ks-pass pass:android --key-pass pass:android --out "$signed_candidate" "$KANAF_TEST_OWNER_CANDIDATE"
   adb install "$signed_candidate"
   launch="$(adb shell am start -W -n com.kanaf.alrasby/.MainActivity | tr -d '\r')"
