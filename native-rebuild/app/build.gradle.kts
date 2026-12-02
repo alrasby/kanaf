@@ -1,8 +1,10 @@
 import java.security.KeyFactory
+import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.Signature
 import java.security.PublicKey
 import java.security.interfaces.RSAPublicKey
+import java.security.cert.CertificateFactory
 import java.security.spec.X509EncodedKeySpec
 import java.util.Base64
 import java.util.zip.ZipFile
@@ -233,6 +235,30 @@ val verifyKanafProductionInputs = tasks.register("verifyKanafProductionInputs") 
             block("play-distribution-requires-security-only-dns")
         if (distribution == "direct" && playDnsMode)
             block("direct-distribution-must-not-impersonate-play")
+        val store = System.getenv("KANAF_RELEASE_KEYSTORE_FILE")?.let { file(it) }
+        if (store?.isFile != true ||
+            listOf("KANAF_RELEASE_STORE_PASSWORD", "KANAF_RELEASE_KEY_ALIAS",
+                "KANAF_RELEASE_KEY_PASSWORD").any {
+                    System.getenv(it).isNullOrBlank()
+                }) {
+            block("owner-controlled-release-keystore-unconfigured")
+        }
+        if (distribution == "direct") {
+            val password = System.getenv("KANAF_RELEASE_STORE_PASSWORD").toCharArray()
+            val ownerCertificate = try {
+                KeyStore.getInstance(store, password)
+                    .getCertificate(System.getenv("KANAF_RELEASE_KEY_ALIAS"))
+            } catch (_: Exception) {
+                block("direct-app-signing-keystore-unreadable")
+            } finally {
+                password.fill('\u0000')
+            }
+            val pinned = rootProject.file("rules/publisher/kanaf-app-signing-public.pem")
+                .inputStream().use { CertificateFactory.getInstance("X.509").generateCertificate(it) }
+            if (ownerCertificate == null || !ownerCertificate.encoded.contentEquals(pinned.encoded)) {
+                block("direct-app-signing-certificate-mismatch")
+            }
+        }
         if (officialClamAssets == null)
             block("missing-official-clamav-databases")
         if ((property("kanafReleaseVersionCode").toIntOrNull() ?: 0) !in 1..2_100_000_000 ||
@@ -371,14 +397,6 @@ val verifyKanafProductionInputs = tasks.register("verifyKanafProductionInputs") 
         if (declared.size < 7 || declared.take(5) != expected ||
             declared[5].isBlank() || declared[6].isBlank()) {
             block("QA-reviewed-assets-differ-from-build-or-audit-IDs-missing")
-        }
-        val store = System.getenv("KANAF_RELEASE_KEYSTORE_FILE")?.let { file(it) }
-        if (store?.isFile != true ||
-            listOf("KANAF_RELEASE_STORE_PASSWORD", "KANAF_RELEASE_KEY_ALIAS",
-                "KANAF_RELEASE_KEY_PASSWORD").any {
-                    System.getenv(it).isNullOrBlank()
-                }) {
-            block("owner-controlled-release-keystore-unconfigured")
         }
         logger.lifecycle("Kanaf production input cryptographic preflight passed; final signed-artifact + hardware QA gate remains mandatory.")
     }

@@ -98,9 +98,10 @@ Retain the key file and password with the publisher. The public certificate
 can be shared.
 
 For subsequent releases retain `com.kanaf.alrasby`, retain the app-signing
-certificate and increase `versionCode`. Pin the public signing certificate
-digest in `KANAF_APP_SIGNING_CERT_SHA256`; the direct build rejects an APK
-with a different signer. Test update identity with `verify-update OLD.apk
+certificate and increase `versionCode`. The owner's public certificate is
+pinned in `rules/publisher/kanaf-app-signing-public.pem`. The direct build
+checks the keystore before building and verifies the resulting APK signer.
+When supplied, `KANAF_APP_SIGNING_CERT_SHA256` must match that certificate. Test update identity with `verify-update OLD.apk
 NEW.apk` and compare the actual Play-delivered and direct APKs via
 `verify-channel-identity DIRECT.apk PLAY-DELIVERED.apk` in
 `tools/build_approved_release.sh`. Public debug APKs with different package

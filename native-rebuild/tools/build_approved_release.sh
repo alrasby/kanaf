@@ -44,10 +44,15 @@ apk_identity() {
 }
 
 pinned_certificate() {
-  local expected="${KANAF_APP_SIGNING_CERT_SHA256:-}"
-  expected="${expected,,}"
+  local requested="${KANAF_APP_SIGNING_CERT_SHA256:-}" expected
+  expected="$(openssl x509 -in rules/publisher/kanaf-app-signing-public.pem -outform DER |
+    openssl dgst -sha256 -r | awk '{print $1}')" || return
   if [[ ! "$expected" =~ ^[0-9a-f]{64}$ ]]; then
-    echo "Set KANAF_APP_SIGNING_CERT_SHA256 to the publisher's public app-signing certificate digest." >&2
+    echo "Unable to read the pinned Kanaf app-signing certificate." >&2
+    return 2
+  fi
+  if [[ -n "$requested" && "${requested,,}" != "$expected" ]]; then
+    echo "Configured app-signing digest differs from the pinned Kanaf certificate." >&2
     return 2
   fi
   printf '%s\n' "$expected"
