@@ -3,6 +3,38 @@
 This tooling prepares the signed SHA-256 and threat-domain feeds.
 **Do not publish a release with the EICAR-only test fixture as a malware feed.**
 
+## Permanent publisher environment
+
+Use a trusted publisher machine for signing. Run from `native-rebuild` and give
+the initializer an absolute path to a **new** private directory outside the checkout.
+The parent directory must already exist.
+
+```bash
+bash tools/create_publisher_feed_key.sh /path/to/private/kanaf-publisher
+```
+
+Retain an encrypted offline backup of `publisher-private.pem` and store its
+passphrase separately. Record the displayed SHA-256 fingerprint and verify it
+when onboarding a build or restoring a backup. Only the PEM, DER or Base64
+**public** material can be shared. The owner can sign future revisions from
+this environment without changing the key used by installed apps.
+
+The public GitHub branch `publisher-feeds` reserves stable HTTPS locations for
+`signatures.zip` and `domains.zip`. The branch can be fetched without credentials.
+Publish only packages independently verified with `publisher-public.pem` to
+these paths, together with the public PEM. Leave a package path empty until a
+verified package exists. Preserve both the key identity and each increasing feed
+version in subsequent publications.
+
+- Hash feed URL: `https://raw.githubusercontent.com/alrasby/kanaf/publisher-feeds/signatures.zip`
+- Domain feed URL: `https://raw.githubusercontent.com/alrasby/kanaf/publisher-feeds/domains.zip`
+
+The release build uses the public verification key and trusted URLs above.
+If another publisher key was already pinned in a build, a change of signer
+requires shipping a new app build with the new public key and testing its
+upgrade from the previously installed feed. Keep the APK signing credentials
+separate from the feed signing credentials.
+
 ## Publisher operation (offline only)
 
 1. License/validate each source of real threat hashes, track provenance, and
