@@ -1088,8 +1088,8 @@ fun KanafGlassHome(
                             style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.height(8.dp))
                         Text(tr(
-                            "اختبر ClamAV وYARA-X باستخدام عينة EICAR الآمنة المدمجة، دون اختيار ملف أو الاتصال بالإنترنت.",
-                            "Run the native ClamAV and YARA-X engines on the built-in harmless EICAR test sample, entirely offline."
+                            "اختبر ClamAV وYARA-X باستخدام عينة التشخيص الآمنة المدمجة، دون اختيار ملف أو الاتصال بالإنترنت.",
+                            "Run the native ClamAV and YARA-X engines on the built-in harmless diagnostic sample, entirely offline."
                         ), color = secondary, style = descriptionStyle)
                         Spacer(Modifier.height(12.dp))
                         Button(

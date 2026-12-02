@@ -113,7 +113,7 @@ https://developer.android.com/studio/publish/app-signing
 ## Owner-device signing test
 
 The Android workflow packages an unsigned, non-debug `Kanaf Owner Test` APK
-for ARM64 with package `com.kanaf.alrasby`, version code 2, and the two
+for ARM64 with package `com.kanaf.alrasby`, version code 3, and the two
 publisher feed URLs. Use the workflow artifact's `OWNER-SHA256SUMS.txt`
 to confirm the unsigned download. On the owner's machine, use Git Bash:
 
@@ -123,9 +123,16 @@ bash tools/sign_owner_candidate.sh /path/to/Kanaf-Owner-Candidate-arm64-unsigned
 
 The local signer uses the Android SDK's verified apksigner JAR and prompts
 for the owner keystore password. It saves the signed APK only after its
-signer matches the pinned public certificate. Version 2 upgrades the
-previous owner test with code 1. An approved release that follows this
-candidate should use version code 3 or higher.
+signer matches the pinned public certificate. Version 3 can update the
+previous owner test if the app-signing certificate matches. An approved
+release that follows this candidate should use version code 4 or higher.
+
+For automation on a trusted publisher-controlled runner, point
+`KANAF_OWNER_KEYSTORE_FILE` to the retained PKCS12 and
+`KANAF_OWNER_PASSWORD_FILE` to a short-lived file provided by the runner's
+local secret manager. The signing wrapper then runs without a prompt.
+The unsigned input digest and pinned output certificate are still verified.
+Public builds supply only the unsigned candidate and its digest.
 This owner test is available before the complete Release/Play approvals.
 
 ## 6. Final gates that cannot be self-certified

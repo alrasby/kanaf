@@ -8,15 +8,20 @@ if [[ $# != 2 || ! "$2" =~ ^[0-9a-fA-F]{64}$ ]]; then
   echo "Usage: $0 UNSIGNED.apk EXPECTED_SHA256" >&2
   exit 2
 fi
-if [[ ! -t 0 || ! -t 1 ]]; then
-  echo "An interactive terminal is required for the keystore password." >&2
+password_file="${KANAF_OWNER_PASSWORD_FILE:-}"
+if [[ -z "$password_file" && ( ! -t 0 || ! -t 1 ) ]]; then
+  echo "Use an interactive terminal or a local secret-provider password file." >&2
+  exit 2
+fi
+if [[ -n "$password_file" && ( ! -f "$password_file" || ! -r "$password_file" || ! -s "$password_file" ) ]]; then
+  echo "The local secret-provider password file is missing or unreadable." >&2
   exit 2
 fi
 
 candidate="$1"
 expected_digest="${2,,}"
 certificate="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)/rules/publisher/kanaf-app-signing-public.pem"
-keystore="$HOME/kanaf-app-signing/kanaf-direct-app.p12"
+keystore="${KANAF_OWNER_KEYSTORE_FILE:-$HOME/kanaf-app-signing/kanaf-direct-app.p12}"
 output="$(dirname -- "$candidate")/Kanaf-Owner-Candidate-arm64-signed.apk"
 if [[ ! -f "$candidate" || ! -f "$keystore" || -e "$output" || -L "$output" ]]; then
   echo "Check that the unsigned APK and local keystore exist and the output does not already exist." >&2
@@ -42,12 +47,19 @@ if [[ ! -f "$jar" ]]; then
 fi
 printf '%s  %s\n' "$jar_digest" "$jar" | sha256sum -c -
 expected_signer="$(openssl x509 -in "$certificate" -outform DER | sha256sum | awk '{print $1}')"
-read -rs -p "Kanaf app-signing keystore password: " password
-printf '\n'
+sign_command=(java -jar "$jar" sign --ks "$keystore" --ks-key-alias kanaf-direct-app
+  --v4-signing-enabled false --out "$temporary/signed.apk")
+if [[ -n "$password_file" ]]; then
+  password=
+  IFS= read -r password < "$password_file" || [[ -n "$password" ]]
+  password="${password%$'\r'}"
+  [[ -n "$password" ]]
+else
+  read -rs -p "Kanaf app-signing keystore password: " password
+  printf '\n'
+fi
 printf '%s\n%s\n' "$password" "$password" |
-  java -jar "$jar" sign --ks "$keystore" --ks-key-alias kanaf-direct-app \
-    --ks-pass stdin --key-pass stdin --v4-signing-enabled false \
-    --out "$temporary/signed.apk" "$candidate"
+  "${sign_command[@]}" --ks-pass stdin --key-pass stdin "$candidate"
 unset password
 report="$(java -jar "$jar" verify --min-sdk-version 26 --print-certs "$temporary/signed.apk")"
 signer="$(awk -F': ' '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print tolower($2)}' <<< "$report")"

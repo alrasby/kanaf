@@ -11,6 +11,8 @@ object ThreatFamily {
 
     fun classify(signature: String): Kind {
         if (signature.equals("Kanaf_EICAR_Test", ignoreCase = true) ||
+            signature == "Kanaf_ScannerHealth_Test" ||
+            signature.removeSuffix(".UNOFFICIAL") == "Kanaf.ScannerHealth.Test" ||
             signature == "Win.Test.EICAR" || signature == "Eicar-Test-Signature") return Kind.TEST_SAMPLE
         val prefix = signature.trim().substringBefore('.').substringBefore(':')
             .substringBefore('-').lowercase(java.util.Locale.ROOT)

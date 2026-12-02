@@ -22,8 +22,7 @@ object NativeScannerBridge {
     internal const val OFFICIAL_CLAM_INPUT_LIMIT = 256L * MB
     internal val inputLimit: Long
         get() = if (OfficialClamDatabase.bundled) OFFICIAL_CLAM_INPUT_LIMIT else YARA_INPUT_LIMIT
-    private const val CLAM_RULE_HASH = "f7a0ea8212c9251375ccf756743c34f59732e4edb29ee9cf58e48397c53c93be"
-    private const val YARA_RULE_HASH = "6512c037bf11c594476492bd9e1cef968349a79a3a06f50aafa26e4ef3fc0993"
+    private const val EICAR_SHA256 = "275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f"
     // Scoped to this process lifetime. Never cache per-file detection verdicts,
     // signature trust, file hashes, or library load failures.
     private val verdictCache = NativeVerdictCache()
@@ -43,13 +42,7 @@ object NativeScannerBridge {
     private external fun clamDefaultMatcherDiagnosticNative(path: String, database: String): String
     private external fun yaraScanNative(path: String, rules: String): String
 
-    // These are the official non-executable EICAR test bytes, used only for an engine self-test.
-    private val eicar = (
-        "X5O!P%@AP[4\\PZX54(P^)7CC)7}" + 36.toChar() +
-            "EICAR-STANDARD-ANTIVIRUS-TEST-FILE!" + 36.toChar() + "H+H*"
-    ).toByteArray(Charsets.US_ASCII)
-
-    internal fun eicarReferenceForTests(): ByteArray = eicar.copyOf()
+    internal fun eicarReferenceForTests(): ByteArray = ScannerDiagnostic.sample.copyOf()
 
     private fun digest(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") {
@@ -81,7 +74,7 @@ object NativeScannerBridge {
     internal fun scan(context: Context, uri: Uri, allowOfficial: Boolean, allowYara: Boolean = true): Report =
         NativeScanProcessClient.execute(context, NativeScanProtocol.REQUEST_FILE, uri, allowOfficial, allowYara)
 
-    /** Built-in harmless EICAR self-test, executed in a separate worker process. */
+    /** Built-in harmless engine self-test, executed in a separate worker process. */
     fun selfTest(context: Context): Report =
         NativeScanProcessClient.execute(context, NativeScanProtocol.REQUEST_SELF_TEST, null)
 
@@ -91,7 +84,7 @@ object NativeScannerBridge {
         scanSource(context, false, allowOfficial, allowYara, stage) { context.contentResolver.openInputStream(uri) }
 
     internal fun selfTestInWorker(context: Context): Report =
-        scanSource(context, true, true) { ByteArrayInputStream(eicar) }
+        scanSource(context, true, true) { ByteArrayInputStream(ScannerDiagnostic.sample) }
 
     private fun verifiedProductionAsset(context: Context, name: String,
                                         expectedSha: String, maxBytes: Int): ByteArray? {
@@ -153,15 +146,15 @@ object NativeScannerBridge {
         var test: File? = null
         var target: File? = null
         try {
-            val clamBytes = context.assets.open("kanaf_test.ndb").use { it.readBytes() }
-            val yaraBytes = if (allowYara) context.assets.open("kanaf_test.yar").use { it.readBytes() }
+            val clamBytes = context.assets.open(ScannerDiagnostic.clamRulesAsset).use { it.readBytes() }
+            val yaraBytes = if (allowYara) context.assets.open(ScannerDiagnostic.yaraRulesAsset).use { it.readBytes() }
                 else byteArrayOf()
-            val clamRulesOK = digest(clamBytes) == CLAM_RULE_HASH
-            val yaraRulesOK = digest(yaraBytes) == YARA_RULE_HASH
+            val clamRulesOK = digest(clamBytes) == ScannerDiagnostic.clamRulesSha256
+            val yaraRulesOK = digest(yaraBytes) == ScannerDiagnostic.yaraRulesSha256
             val rulesFile = stagedFile(context, "kanaf-clam-", ".ndb", clamBytes)
             db = rulesFile
             val yaraRules = yaraBytes.toString(Charsets.UTF_8)
-            // Positive self-test: the real native engine MUST find the harmless EICAR pattern.
+            // Positive self-test: the real native engine MUST find the intended local control.
             // Negative self-test prevents a scanner that reports every file as infected.
             val clamOK: Boolean
             val yaraOK: Boolean
@@ -169,26 +162,26 @@ object NativeScannerBridge {
                 if (allowYara) passedEngineSelfTest.get() && libraries.yaraXLoaded && yaraRulesOK
                 else passedClamSelfTest.get()
             if (cached) {
-                // Reuse only a positive AND negative native EICAR diagnostic
+                // Reuse only a positive AND negative native diagnostic
                 // already passed in this same scanner process. Every actual
                 // user file still goes through BOTH native engines.
                 clamOK = true
                 yaraOK = allowYara
             } else {
-                val testFile = stagedFile(context, "kanaf-eicar-", ".txt", eicar)
+                val testFile = stagedFile(context, "kanaf-diagnostic-", ".txt", ScannerDiagnostic.sample)
                 test = testFile
                 val benign = stagedFile(context, "kanaf-benign-", ".txt",
                     "kanaf-scan-control".toByteArray())
                 try {
                     val clamPositive = if (libraries.clamavLoaded && clamRulesOK)
                     clamScanNative(testFile.absolutePath, rulesFile.absolutePath) else "NOT_RUN"
-                val clamPositiveExpected = NativeSelfTestPolicy.expected("clamav", clamPositive)
+                val clamPositiveExpected = NativeSelfTestPolicy.expected("clamav", clamPositive, ScannerDiagnostic.usesEicar)
                 val clamNegative = if (clamPositiveExpected)
                     clamScanNative(benign.absolutePath, rulesFile.absolutePath) else "NOT_RUN"
                 // Prove the real SHA-256 wildcard .hsb loader as well as the
                 // NDB content matcher with non-executable controls.
                 val hashControl = stagedFile(context, "kanaf-clam-hash-control-", ".hsb",
-                    NativeHashRules.clam(mapOf(digest(eicar) to "Kanaf.EICAR.Test")))
+                    NativeHashRules.clam(mapOf(digest(ScannerDiagnostic.sample) to ScannerDiagnostic.clamLabel)))
                 val hashPositive: String
                 val hashNegative: String
                 try {
@@ -196,15 +189,15 @@ object NativeScannerBridge {
                     hashNegative = if (libraries.clamavLoaded) clamScanNative(benign.absolutePath, hashControl.absolutePath) else "NOT_RUN"
                 } finally { hashControl.delete() }
                 clamOK = clamPositiveExpected && clamNegative == "NO_MATCH" &&
-                    NativeSelfTestPolicy.expected("clamav", hashPositive) && hashNegative == "NO_MATCH"
+                    NativeSelfTestPolicy.expected("clamav", hashPositive, ScannerDiagnostic.usesEicar) && hashNegative == "NO_MATCH"
                 val yaraPositive = if (libraries.yaraXLoaded && yaraRulesOK)
                     yaraScanNative(testFile.absolutePath, yaraRules) else "NOT_RUN"
-                val yaraPositiveExpected = NativeSelfTestPolicy.expected("yara-x", yaraPositive)
+                val yaraPositiveExpected = NativeSelfTestPolicy.expected("yara-x", yaraPositive, ScannerDiagnostic.usesEicar)
                 val yaraNegative = if (yaraPositiveExpected)
                     yaraScanNative(benign.absolutePath, yaraRules) else "NOT_RUN"
                 yaraOK = yaraPositiveExpected && yaraNegative == "NO_MATCH"
                 // Only harmless built-in fixtures; never log data from selected files.
-                if (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+                if (ScannerDiagnostic.usesEicar && context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
                     Log.i("KanafNativeSelfTest", "ClamAV EICAR=" + clamPositive.take(100) +
                         ", benign=" + clamNegative.take(100) +
                         "; YARA-X EICAR=" + yaraPositive.take(100) +
@@ -227,7 +220,7 @@ object NativeScannerBridge {
                                 "Kanaf.EICAR.MD5.Diagnostic\\n")
                                 .replace("\\n", "\n").toByteArray(Charsets.US_ASCII))
                         val padded = stagedFile(context, "kanaf-paddeddiag-", ".bin",
-                            eicar + ByteArray(4096) { 'x'.code.toByte() })
+                            ScannerDiagnostic.sample + ByteArray(4096) { 'x'.code.toByte() })
                         try {
                             val md5Outcome = clamScanNative(testFile.absolutePath, hashDb.absolutePath)
                             val paddedOutcome = clamScanNative(padded.absolutePath, rulesFile.absolutePath)
@@ -270,7 +263,7 @@ object NativeScannerBridge {
             val activeClamBytes = (if (trustedRows != null) NativeHashRules.clam(trustedRows) else realClam)?.let { rules ->
                 // Standard harmless diagnostic remains identifiable as a TEST
                 // alongside real rules; it is never counted as malware evidence.
-                rules + (digest(eicar) + ":68:Kanaf.EICAR.Test:73\n").toByteArray(Charsets.US_ASCII)
+                rules + (EICAR_SHA256 + ":68:Kanaf.EICAR.Test:73\n").toByteArray(Charsets.US_ASCII)
             }
             if (activeClamBytes != null) {
                 productionDb = stagedFile(context, "kanaf-clam-prod-", ".hsb", activeClamBytes)
@@ -282,15 +275,15 @@ object NativeScannerBridge {
                     pinned.substringBefore("// KANAF_EXACT_HASH_RULES") + NativeHashRules.yara(trustedRows)
                 } else pinned
             }?.plus("\nrule Kanaf_EICAR_Test { condition: filesize == 68 and hash.sha256(0, filesize) == \"" +
-                digest(eicar) + "\" }\n") else yaraRules
+                EICAR_SHA256 + "\" }\n") else yaraRules
             clamGate = NativeEngineGate("clamav", libraries.clamavLoaded,
                 clamRulesOK && (!production || realClam != null), clamOK,
                 engineVersion = "1.4.6",
-                rulesVersion = if (production) "research-native-v2" else "EICAR-test-v1")
+                rulesVersion = if (production) "research-native-v2" else "local-engine-diagnostic-v1")
             yaraGate = NativeEngineGate("yara-x", libraries.yaraXLoaded,
                 yaraRulesOK && (!production || realYara != null), yaraOK,
                 engineVersion = "0.13.0",
-                rulesVersion = if (production) "research-native-v2" else "EICAR-test-v1")
+                rulesVersion = if (production) "research-native-v2" else "local-engine-diagnostic-v1")
 
             val timed = BuildConfig.DEBUG
             val stageStarted = android.os.SystemClock.elapsedRealtime()
@@ -344,7 +337,7 @@ object NativeScannerBridge {
             else clamGate.unavailableReason() ?: "clamav-not-ready")
             val clamVerdict = when {
                 !OfficialClamDatabase.bundled -> localClam
-                selfTestOnly && localClam is AntivirusEngine.Verdict.Detected -> {
+                selfTestOnly && ScannerDiagnostic.usesEicar && localClam is AntivirusEngine.Verdict.Detected -> {
                     clamGate = clamGate.copy(rulesVersion = OFFICIAL_RULE_VERSION)
                     scanOfficial(context, selected, sha256).let { official ->
                         if (official is AntivirusEngine.Verdict.Detected &&

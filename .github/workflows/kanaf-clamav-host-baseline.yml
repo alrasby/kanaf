@@ -5,7 +5,7 @@ on:
     branches: [rebuild/kanaf-native-v1]
     paths:
       - '.github/workflows/kanaf-clamav-host-baseline.yml'
-      - 'native-rebuild/app/src/main/assets/kanaf_test.ndb'
+      - 'native-rebuild/app/src/debug/assets/kanaf_test.ndb'
   workflow_dispatch:
 permissions:
   contents: read
@@ -31,7 +31,7 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           from hashlib import sha256
-          rule = Path("native-rebuild/app/src/main/assets/kanaf_test.ndb")
+          rule = Path("native-rebuild/app/src/debug/assets/kanaf_test.ndb")
           assert sha256(rule.read_bytes()).hexdigest() == "f7a0ea8212c9251375ccf756743c34f59732e4edb29ee9cf58e48397c53c93be"
           fields = rule.read_text("ascii").strip().split(":")
           assert len(fields) == 4 and fields[:3] == ["Kanaf.EICAR.Test", "0", "*"]
@@ -43,7 +43,7 @@ jobs:
       - name: Confirm real ClamAV CLI EICAR detection
         run: |
           set -euo pipefail
-          db="$GITHUB_WORKSPACE/native-rebuild/app/src/main/assets/kanaf_test.ndb"
+          db="$GITHUB_WORKSPACE/native-rebuild/app/src/debug/assets/kanaf_test.ndb"
           status=0
           clamscan -d "$db" --no-summary /tmp/kanaf-eicar.bin || status=$?
           test "$status" -eq 1 || { echo "::error::CLI missed EICAR (status=$status)"; exit 1; }
@@ -88,5 +88,5 @@ jobs:
           }
           CPP
           g++ -std=c++17 -Wall -Wextra -Werror -pedantic /tmp/kanaf-clam-host.cpp -lclamav -o /tmp/kanaf-clam-host
-          /tmp/kanaf-clam-host native-rebuild/app/src/main/assets/kanaf_test.ndb \
+          /tmp/kanaf-clam-host native-rebuild/app/src/debug/assets/kanaf_test.ndb \
             /tmp/kanaf-eicar.bin /tmp/kanaf-benign.bin

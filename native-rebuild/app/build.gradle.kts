@@ -223,6 +223,11 @@ android {
             }
         }
     }
+    val distributionSources = listOf("release") + if (ownerCandidate) listOf("ownerCandidate") else emptyList()
+    distributionSources.forEach { source ->
+        sourceSets.getByName(source).java.srcDir("src/productionDiagnostics/java")
+        sourceSets.getByName(source).assets.srcDir("src/productionDiagnostics/assets")
+    }
     if (ownerCandidate) {
         sourceSets.getByName("ownerCandidate").assets.srcDir(requireNotNull(signatureAssets))
     }

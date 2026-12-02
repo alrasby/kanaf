@@ -23,7 +23,7 @@ if [[ "$action" == status || "$action" == build || "$action" == prepare-inputs ]
   export ORG_GRADLE_PROJECT_kanafSignatureFeedHttpsUrl="https://raw.githubusercontent.com/alrasby/kanaf/publisher-feeds/signatures.zip"
   export ORG_GRADLE_PROJECT_kanafDomainFeedHttpsUrl="https://raw.githubusercontent.com/alrasby/kanaf/publisher-feeds/domains.zip"
   export ORG_GRADLE_PROJECT_kanafSignatureMinVersion="${ORG_GRADLE_PROJECT_kanafSignatureMinVersion:-1}"
-  export ORG_GRADLE_PROJECT_kanafReleaseVersionCode="${ORG_GRADLE_PROJECT_kanafReleaseVersionCode:-2}"
+  export ORG_GRADLE_PROJECT_kanafReleaseVersionCode="${ORG_GRADLE_PROJECT_kanafReleaseVersionCode:-4}"
   export ORG_GRADLE_PROJECT_kanafReleaseVersionName="${ORG_GRADLE_PROJECT_kanafReleaseVersionName:-1.0}"
   provenance=app/src/main/assets/native_rules_provenance.json
   ORG_GRADLE_PROJECT_kanafNativeClamRuleSha256="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["assets"]["production_clamav.hsb"])' "$provenance")"

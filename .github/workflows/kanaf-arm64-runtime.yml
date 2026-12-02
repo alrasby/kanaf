@@ -12,7 +12,7 @@ on:
       - 'native-rebuild/app/build.gradle.kts'
       - 'native-rebuild/app/src/main/cpp/native_scanner.cpp'
       - 'native-rebuild/app/src/main/cpp/clam_scan_policy.h'
-      - 'native-rebuild/app/src/main/assets/kanaf_test.ndb'
+      - 'native-rebuild/app/src/debug/assets/kanaf_test.ndb'
   workflow_dispatch:
   workflow_call:
 concurrency:

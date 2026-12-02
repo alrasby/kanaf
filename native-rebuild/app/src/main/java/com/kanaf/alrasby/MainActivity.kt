@@ -1291,27 +1291,27 @@ private fun KanafScreen(
                                   arabic: Boolean): String =
                             if (arabic) when (verdict) {
                                 is AntivirusEngine.Verdict.Detected ->
-                                    "$name: نجح اكتشاف عينة EICAR الاختبارية"
+                                    "$name: نجح اكتشاف عينة التشخيص"
                                 is AntivirusEngine.Verdict.NoKnownMatch ->
-                                    "$name: فشل اكتشاف عينة EICAR"
+                                    "$name: فشل اكتشاف عينة التشخيص"
                                 is AntivirusEngine.Verdict.Incomplete ->
                                     "$name: اختبار غير مكتمل (${verdict.reason})"
                             } else when (verdict) {
                                 is AntivirusEngine.Verdict.Detected ->
-                                    "$name: Detected the EICAR test sample"
+                                    "$name: Detected the diagnostic sample"
                                 is AntivirusEngine.Verdict.NoKnownMatch ->
-                                    "$name: Failed to detect EICAR"
+                                    "$name: Failed to detect the diagnostic sample"
                                 is AntivirusEngine.Verdict.Incomplete ->
                                     "$name: Test incomplete (${verdict.reason})"
                             }
                         KanafMessage(
                             listOf(
-                                "اختبار الكشف عبر المحركات الأصلية — عينة EICAR غير الضارة:",
+                                "اختبار الكشف عبر المحركات الأصلية — عينة تشخيص غير ضارة:",
                                 label("ClamAV", testResult.clamav, true),
                                 label("YARA-X", testResult.yaraX, true)
                             ).joinToString("\n"),
                             listOf(
-                                "Native engine detection test — harmless EICAR sample:",
+                                "Native engine detection test — harmless diagnostic sample:",
                                 label("ClamAV", testResult.clamav, false),
                                 label("YARA-X", testResult.yaraX, false)
                             ).joinToString("\n")
