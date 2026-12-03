@@ -100,7 +100,7 @@ class KanafUiNavigationTest {
             rule.onNodeWithTag("settings_button").performClick()
             assertDescription(
                 if (BuildConfig.KANAF_PLAY_DNS_SECURITY_ONLY) {
-                    if (arabic) "افحص التطبيقات المثبّتة محليًا" else "Scan installed apps locally"
+                    if (arabic) "افحص التطبيقات على جهازك" else "Scan apps on this device"
                 } else {
                     if (arabic) "افحص التطبيقات والملفات المتاحة بضغطة واحدة"
                     else "One-tap inspection of installed apps"

@@ -369,13 +369,13 @@ fun KanafGlassHome(
                         )
                         Text(tr(
                             if (BuildConfig.KANAF_PLAY_DNS_SECURITY_ONLY)
-                                "افحص التطبيقات المثبّتة محليًا. اختر ملفاتك من قسم الفحص."
+                                "افحص التطبيقات على جهازك.\nاختر ملفاتك من قسم الفحص."
                             else "افحص التطبيقات والملفات المتاحة بضغطة واحدة. لا اختيار ملفات ولا حذف تلقائي.",
                             if (BuildConfig.KANAF_PLAY_DNS_SECURITY_ONLY)
-                                "Scan installed apps locally. Select files separately from Scan."
+                                "Scan apps on this device.\nSelect files in Scan."
                             else "One-tap inspection of installed apps and accessible files. No picker or automatic deletion."
                         ), color = secondary, style = descriptionStyle,
-                            textAlign = TextAlign.Center)
+                            modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
                         Spacer(Modifier.height(14.dp))
                         Button(onClick = onDeviceScan, enabled = !busy,
                             modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
