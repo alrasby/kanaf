@@ -116,12 +116,12 @@ class KanafUiNavigationTest {
     }
 
     @Test fun sharedTextAutomaticallyDisplaysActualDomain() {
+        val activity = rule.activity
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
         rule.runOnIdle {
-            rule.activity.startActivity(Intent(Intent.ACTION_SEND).apply {
-                setClass(rule.activity, MainActivity::class.java)
+            instrumentation.callActivityOnNewIntent(activity, Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
                 putExtra(Intent.EXTRA_TEXT, "https://claimed.example@actual.example/login")
-                addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
             })
         }
         rule.waitUntil(5_000) {
