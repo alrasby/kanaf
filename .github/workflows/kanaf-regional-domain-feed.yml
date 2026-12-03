@@ -1,0 +1,108 @@
+name: Update Kanaf regional phishing domains
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '43 1 * * *'
+
+permissions: {}
+concurrency:
+  group: kanaf-regional-domain-publisher
+  cancel-in-progress: false
+
+env:
+  REGIONAL_TOOLS_SHA: be9119000ba8302495e6eef6225a24287752cf70
+
+jobs:
+  discover:
+    if: github.repository == 'alrasby/kanaf' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ env.REGIONAL_TOOLS_SHA }}
+          persist-credentials: false
+          sparse-checkout: |
+            native-rebuild/tools
+            native-rebuild/app/src/main/assets/regional_domain_suffixes.txt
+      - name: Check active phishing sources and target brands
+        run: |
+          set -euo pipefail
+          python3 native-rebuild/tools/update_regional_domains.py \
+            --report regional-discovery.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: regional-discovery
+          path: regional-discovery.json
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: discover
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    environment: kanaf-domain-publishing
+    steps:
+      - name: Check publisher configuration
+        id: configuration
+        env:
+          PUBLISHER_KEY: ${{ secrets.KANAF_PUBLISHER_KEY_PEM_BASE64 }}
+          KANAF_PUBLISHER_PASSPHRASE: ${{ secrets.KANAF_PUBLISHER_PASSPHRASE }}
+        run: |
+          if [[ -n "$PUBLISHER_KEY" && -n "$KANAF_PUBLISHER_PASSPHRASE" ]]; then
+            echo 'ready=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'Discovery completed. Publication awaits the existing Kanaf publisher signing key.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - if: steps.configuration.outputs.ready == 'true'
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ env.REGIONAL_TOOLS_SHA }}
+          persist-credentials: false
+          path: source
+          sparse-checkout: |
+            native-rebuild/tools
+            native-rebuild/rules/publisher/publisher-public.pem
+            native-rebuild/app/src/main/assets/regional_domain_suffixes.txt
+      - if: steps.configuration.outputs.ready == 'true'
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: publisher-feeds
+          path: channel
+      - if: steps.configuration.outputs.ready == 'true'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: regional-discovery
+          path: discovery
+      - if: steps.configuration.outputs.ready == 'true'
+        name: Sign and verify against the pinned Kanaf publisher key
+        env:
+          PUBLISHER_KEY: ${{ secrets.KANAF_PUBLISHER_KEY_PEM_BASE64 }}
+          KANAF_PUBLISHER_PASSPHRASE: ${{ secrets.KANAF_PUBLISHER_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key="$(mktemp "$RUNNER_TEMP/kanaf-feed-key.XXXXXX")"
+          trap 'rm -f -- "$key"' EXIT
+          printf '%s' "$PUBLISHER_KEY" | base64 --decode > "$key"
+          unset PUBLISHER_KEY
+          python3 source/native-rebuild/tools/update_regional_domains.py \
+            --report discovery/regional-discovery.json --channel channel \
+            --public-key source/native-rebuild/rules/publisher/publisher-public.pem \
+            --private-key "$key" | tee -a "$GITHUB_STEP_SUMMARY"
+      - if: steps.configuration.outputs.ready == 'true'
+        name: Advance only the publisher feed branch
+        working-directory: channel
+        run: |
+          set -euo pipefail
+          if [[ -z "$(git status --porcelain -- domains.zip regional-overlay.json)" ]]; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- domains.zip regional-overlay.json
+          git commit -m 'Update corroborated Kanaf regional domains'
+          git push origin HEAD:refs/heads/publisher-feeds
