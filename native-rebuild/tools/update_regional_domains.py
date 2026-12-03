@@ -8,7 +8,7 @@ import json
 import os
 from pathlib import Path
 import re
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 from zipfile import ZipFile
 
@@ -42,7 +42,8 @@ bahrainpost.gov.bh benefit.bh kfh.com egyptpost.org jordanpost.com.jo poste.ma p
 def download(url: str, maximum: int) -> bytes:
     request = Request(url, headers={"User-Agent": "Kanaf regional phishing feed/1.0"})
     with urlopen(request, timeout=20) as response:
-        if response.geturl().split("/")[2] != url.split("/")[2]:
+        target = urlsplit(response.geturl())
+        if target.scheme != "https" or target.netloc != urlsplit(url).netloc:
             raise ValueError("Unexpected source redirect")
         data = response.read(maximum + 1)
     if not data or len(data) > maximum:
@@ -51,12 +52,10 @@ def download(url: str, maximum: int) -> bytes:
 
 
 def hostname(value: str) -> str:
-    if not isinstance(value, str) or not 4 <= len(value) <= 253:
+    # Indicator feeds provide ASCII DNS names, including A-labels for IDNs.
+    if not isinstance(value, str) or not value.isascii() or not 4 <= len(value) <= 253:
         return ""
-    try:
-        host = value.rstrip(".").lower().encode("idna")
-    except UnicodeError:
-        return ""
+    host = value.rstrip(".").lower().encode("ascii")
     labels = host.split(b".")
     if len(labels) < 2 or len(host) > 253 or not re.search(rb"[a-z]", labels[-1]):
         return ""

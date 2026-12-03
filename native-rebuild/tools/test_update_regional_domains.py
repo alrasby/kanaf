@@ -41,6 +41,8 @@ class RegionalPublisherTest(TestCase):
     def test_whole_domains_only_and_public_suffix_protection(self):
         self.assertEqual(hostname("lookalike.example/login"), "")
         self.assertEqual(hostname("HTTPS://lookalike.example"), "")
+        self.assertEqual(hostname("faß.example"), "")
+        self.assertEqual(hostname("xn--fa-hia.example"), "xn--fa-hia.example")
         self.assertFalse(eligible("sub.bankmuscat.com", set()))
         self.assertFalse(eligible("pages.dev", {"pages.dev"}))
         self.assertFalse(eligible("example.ck", {"*.ck"}))
