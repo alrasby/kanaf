@@ -23,6 +23,8 @@ object ScanEvidenceText {
             if (arabic) "توقف الفحص قبل إتمام معالجة الملف" else "Scan stopped before processing the file"
         "scanner-worker-out-of-memory", "clamav-official-device-memory" ->
             if (arabic) "الذاكرة المتاحة لا تكفي لإكمال فحص المحرك" else "Insufficient memory for the engine"
+        "scanner-ipc-failed", "scanner-process-unavailable", "worker-scan-failed" ->
+            if (arabic) "تعذّر تنفيذ الطلب في خدمة الفحص" else "Scanner service could not process the request"
         "scanner-worker-unresponsive" ->
             if (arabic) "توقفت عملية الفحص عن الاستجابة" else "Scanner process stopped responding"
         "clamav-official-skipped-after-worker-exit" ->

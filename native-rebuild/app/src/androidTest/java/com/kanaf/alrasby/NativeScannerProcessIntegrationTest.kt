@@ -102,6 +102,9 @@ class NativeScannerProcessIntegrationTest {
                 assertTrue("ClamAV must finish after the YARA-X worker exit: $result",
                     result.clamav is AntivirusEngine.Verdict.NoKnownMatch)
                 assertTrue(result.gates.single { it.engineId == "clamav" }.rulesVersion?.startsWith("official-") == true)
+                val completed = result.clamav as AntivirusEngine.Verdict.NoKnownMatch
+                assertEquals(completed.sha256, result.localClamavSha256)
+                assertEquals(completed.sha256, result.officialClamavSha256)
                 assertEquals(AntivirusEngine.Verdict.Incomplete("yara-paused-after-worker-failure"), result.yaraX)
                 assertFalse(result.gates.single { it.engineId == "yara-x" }.libraryLoaded)
             }

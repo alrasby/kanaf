@@ -43,6 +43,29 @@ class DeviceNativeScanRecoveryTest {
         assertEquals(DeviceNativeScanRecovery.Mode.LOCAL, recovery.mode)
     }
 
+    @Test fun consecutiveYaraAndOfficialFailuresStillRunLocalClamOnTheSameFile() {
+        val recovery = DeviceNativeScanRecovery(officialAvailable = true)
+        val attempts = mutableListOf<Pair<Boolean, Boolean>>()
+        val localReport = NativeScanProtocol.unavailable("clamav-official-skipped-after-worker-exit")
+            .copy(localClamavSha256 = "a".repeat(64))
+
+        val result = recovery.scan(stopped = { false }, observe = {}) { official, yara ->
+            attempts.add(official to yara)
+            when {
+                yara -> NativeScanProtocol.unavailable("scanner-native-crash")
+                    .copy(interruptedStage = NativeScanProtocol.Stage.YARA_X.name)
+                official -> NativeScanProtocol.unavailable("scanner-worker-out-of-memory")
+                    .copy(interruptedStage = NativeScanProtocol.Stage.CLAMAV_OFFICIAL.name)
+                else -> localReport
+            }
+        }
+
+        assertEquals(listOf(true to true, true to false, false to false), attempts)
+        assertEquals(2, recovery.failures)
+        assertEquals(localReport, result)
+        assertEquals(DeviceNativeScanRecovery.Mode.LOCAL, recovery.mode)
+    }
+
     @Test fun aStoppedScanDoesNotRetryTheFileAfterYaraInterrupted() {
         val recovery = DeviceNativeScanRecovery(officialAvailable = true)
         var attempts = 0

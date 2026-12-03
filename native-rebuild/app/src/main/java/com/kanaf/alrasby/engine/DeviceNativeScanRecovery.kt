@@ -42,13 +42,16 @@ internal class DeviceNativeScanRecovery(officialAvailable: Boolean) {
             observe(report)
             return report
         }
-        val yaraWasPaused = yaraPaused
-        val previousMode = mode
-        val first = attempt()
-        val retryWithoutOfficial = previousMode == Mode.FULL && mode == Mode.LOCAL &&
-            first.interruptedStage == NativeScanProtocol.Stage.CLAMAV_OFFICIAL.name
-        return if ((!yaraWasPaused && yaraPaused || retryWithoutOfficial) && !stopped()) {
-            attempt()
-        } else first
+        // A YARA-X failure and an official ClamAV failure can happen on
+        // successive attempts. Give the remaining local checks their own attempt.
+        while (true) {
+            val yaraWasPaused = yaraPaused
+            val previousMode = mode
+            val report = attempt()
+            val retryWithoutOfficial = previousMode == Mode.FULL && mode == Mode.LOCAL &&
+                report.interruptedStage == NativeScanProtocol.Stage.CLAMAV_OFFICIAL.name
+            if (mode == Mode.PAUSED || stopped() ||
+                (yaraWasPaused == yaraPaused && !retryWithoutOfficial)) return report
+        }
     }
 }

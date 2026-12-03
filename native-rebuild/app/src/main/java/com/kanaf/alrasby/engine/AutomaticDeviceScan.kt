@@ -35,6 +35,8 @@ class AutomaticDeviceScan {
         val attempted: Int, val applications: Int, val phase: String,
         val appApks: Int = 0, val sharedFiles: Int = 0, val nativeAttempted: Int = 0
     )
+    data class WorkerFailure(val stage: String?, val reason: String)
+
     data class Report(
         val installedApps: Int, val appApksAttempted: Int,
         val sharedFilesAttempted: Int, val hashed: Int, val nativeChecked: Int,
@@ -56,7 +58,10 @@ class AutomaticDeviceScan {
         val stopReason: StopReason? = null,
         val retryTargets: List<RetryTarget> = emptyList(),
         val targetedRetry: Boolean = false,
-        val reusedChecks: Int = 0
+        val reusedChecks: Int = 0,
+        val localClamavCompleted: Int = 0,
+        val officialClamavCompleted: Int = 0,
+        val workerFailureReasons: Map<WorkerFailure, Int> = emptyMap()
     )
 
     companion object {
@@ -155,10 +160,15 @@ class AutomaticDeviceScan {
         var nativeSharedAttempts = 0
         val pending = ArrayList<NativeCandidate>(limits.nativeChecks)
         val retryable = ArrayList<RetryTarget>(MAX_NATIVE_CHECKS)
+        val deferred = ArrayList<RetryTarget>()
+        var localClamavCompleted = 0
+        var officialClamavCompleted = 0
         var clamavCompleted = 0
         var yaraCompleted = 0
         val recovery = DeviceNativeScanRecovery(OfficialClamDatabase.bundled)
         val failureStages = linkedSetOf<String>()
+        val failureReasons = linkedMapOf<WorkerFailure, Int>()
+        var recordedFailures = 0
         val apkInspector = ApkStructureInspector()
         var storedApksAttempted = 0
         var matched = 0
@@ -191,8 +201,9 @@ class AutomaticDeviceScan {
             val (file, display, _, hashVerdict, issues) = candidate
             val skip = when {
                 stopped() -> "scan-stopped"
+                unavailable != null -> unavailable
                 recovery.mode == DeviceNativeScanRecovery.Mode.PAUSED -> "native-paused-after-worker-failures"
-                else -> unavailable
+                else -> null
             }
             val native = if (skip == null) {
                 nativeChecked++
@@ -200,7 +211,13 @@ class AutomaticDeviceScan {
                 progress(Progress(apkAttempted + sharedAttempted, packages.size, "deep",
                     apkAttempted, sharedAttempted, nativeChecked))
                 recovery.scan(stopped, observe = { report ->
-                    report.interruptedStage?.let(failureStages::add)
+                    if (recovery.failures > recordedFailures) {
+                        recordedFailures = recovery.failures
+                        report.interruptedStage?.let(failureStages::add)
+                        val failure = report.clamav as AntivirusEngine.Verdict.Incomplete
+                        val detail = WorkerFailure(report.interruptedStage, failure.reason)
+                        failureReasons[detail] = (failureReasons[detail] ?: 0) + 1
+                    }
                 }) { allowOfficial, allowYara ->
                     NativeScannerBridge.scan(context, Uri.fromFile(file), allowOfficial, allowYara, stopped)
                 }
@@ -209,6 +226,13 @@ class AutomaticDeviceScan {
                 ?: AntivirusEngine.Verdict.Incomplete(requireNotNull(skip))
             val yara = native?.yaraX
                 ?: AntivirusEngine.Verdict.Incomplete(requireNotNull(skip))
+            val hashedSha = when (hashVerdict) {
+                is AntivirusEngine.Verdict.Detected -> hashVerdict.sha256
+                is AntivirusEngine.Verdict.NoKnownMatch -> hashVerdict.sha256
+                is AntivirusEngine.Verdict.Incomplete -> null
+            }
+            if (hashedSha != null && native?.localClamavSha256 == hashedSha) localClamavCompleted++
+            if (hashedSha != null && native?.officialClamavSha256 == hashedSha) officialClamavCompleted++
             if (clam !is AntivirusEngine.Verdict.Incomplete) clamavCompleted++
             if (yara !is AntivirusEngine.Verdict.Incomplete) yaraCompleted++
             fun addIncomplete(reports: List<EngineConsensus.Report>) = reports.forEach {
@@ -308,8 +332,10 @@ class AutomaticDeviceScan {
             if (issues.isNotEmpty()) {
                 incomplete++
                 issues.forEach(::reason)
-                if (retryable.size < MAX_NATIVE_CHECKS && issues.any {
-                    it !in setOf("copy-size-limit", "native-budget-limit", "yara-input-size-limit")
+                if ("native-budget-limit" in issues) {
+                    deferred.add(target)
+                } else if (retryable.size < MAX_NATIVE_CHECKS && issues.any {
+                    it !in setOf("copy-size-limit", "yara-input-size-limit", "retry-source-unavailable")
                 }) retryable.add(target)
             }
         }
@@ -342,10 +368,12 @@ class AutomaticDeviceScan {
             val root = if (canReadShared) runCatching {
                 Environment.getExternalStorageDirectory().canonicalFile
             }.getOrNull() else null
-            val selected = retryTargets.distinctBy { it.file.path }.take(MAX_NATIVE_CHECKS)
+            val remaining = retryTargets.distinctBy { it.file.path }.take(MAX_APK_FILES + MAX_SHARED_FILES)
+            val selected = remaining.take(MAX_NATIVE_CHECKS)
+            deferred.addAll(remaining.drop(selected.size))
             for ((index, target) in selected.withIndex()) {
                 if (stopped()) {
-                    retryable.addAll(selected.drop(index).take(MAX_NATIVE_CHECKS - retryable.size))
+                    deferred.addAll(0, selected.drop(index))
                     break
                 }
                 if (target.installed) apkAttempted++ else sharedAttempted++
@@ -483,8 +511,10 @@ class AutomaticDeviceScan {
             storedApksAttempted, nativeInstalledAttempts, nativeSharedAttempts,
             incompleteReasons.toMap(), testSamples, inventoryIssues, recovery.failures,
             recovery.mode == DeviceNativeScanRecovery.Mode.PAUSED, failureStages.toList(),
-            recovery.yaraPaused, clamavCompleted, yaraCompleted, stopReason, retryable.toList(),
-            retryTargets != null, reusedChecks
+            recovery.yaraPaused, clamavCompleted, yaraCompleted, stopReason,
+            (deferred + retryable).distinctBy { it.file.path },
+            retryTargets != null, reusedChecks, localClamavCompleted, officialClamavCompleted,
+            failureReasons.toMap()
         )
     }
 }

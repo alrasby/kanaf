@@ -89,6 +89,22 @@ class AutomaticDeviceScanAndroidTest {
         assertEquals(0, cancelled.appApksAttempted)
     }
 
+    @Test fun targetedRetryKeepsItemsBeyondTheCurrentBatch() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val missing = List(100) { index ->
+            AutomaticDeviceScan.RetryTarget(java.io.File(context.cacheDir, "missing-$index.apk"),
+                "Uninstalled package", installed = true, isSplit = false)
+        }
+        val installed = AutomaticDeviceScan.RetryTarget(java.io.File(context.applicationInfo.sourceDir),
+            context.packageName, installed = true, isSplit = false)
+        val report = AutomaticDeviceScan().run(context, includeSharedStorage = false,
+            retryTargets = missing + installed)
+
+        assertEquals(100, report.appApksAttempted)
+        assertEquals(0, report.nativeChecked)
+        assertEquals(listOf(installed), report.retryTargets)
+    }
+
     @Test fun targetedRetryChecksOnlyItsSelectedInstalledApk() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val target = AutomaticDeviceScan.RetryTarget(java.io.File(context.applicationInfo.sourceDir),

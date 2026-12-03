@@ -33,7 +33,9 @@ object NativeScannerBridge {
         val clamav: AntivirusEngine.Verdict,
         val yaraX: AntivirusEngine.Verdict,
         val gates: List<NativeEngineGate>,
-        val interruptedStage: String? = null
+        val interruptedStage: String? = null,
+        val localClamavSha256: String? = null,
+        val officialClamavSha256: String? = null
     )
 
     private external fun clamOfficialScanNative(path: String, database: String, temporary: String): String
@@ -337,6 +339,7 @@ object NativeScannerBridge {
             ) else incomplete(if (production && realClam == null)
                 "production-clamav-rules-unavailable"
             else clamGate.unavailableReason() ?: "clamav-not-ready")
+            var officialCompleted = false
             val clamVerdict = when {
                 !OfficialClamDatabase.bundled -> localClam
                 selfTestOnly && ScannerDiagnostic.usesEicar && localClam is AntivirusEngine.Verdict.Detected -> {
@@ -353,6 +356,7 @@ object NativeScannerBridge {
                 else -> {
                     stage(NativeScanProtocol.Stage.CLAMAV_OFFICIAL)
                     val official = scanOfficial(context, selected, sha256)
+                    officialCompleted = official !is AntivirusEngine.Verdict.Incomplete
                     val reason = (official as? AntivirusEngine.Verdict.Incomplete)?.reason.orEmpty()
                     clamGate = clamGate.copy(rulesVersion = OFFICIAL_RULE_VERSION,
                         rulesVerified = !reason.removePrefix("INCOMPLETE:").startsWith("clamav-official-"))
@@ -383,7 +387,10 @@ object NativeScannerBridge {
                     "verify_ms=${done - yaraDone}")
             }
             cacheKey?.let { verdictCache.put(it, clamVerdict, yaraVerdict) }
-            return report(clamVerdict, yaraVerdict)
+            return report(clamVerdict, yaraVerdict).copy(
+                localClamavSha256 = sha256.takeIf { localClam !is AntivirusEngine.Verdict.Incomplete },
+                officialClamavSha256 = sha256.takeIf { officialCompleted }
+            )
         } catch (_: Exception) {
             return report(incomplete("native-initialization-failed"), incomplete("native-initialization-failed"))
         } catch (_: UnsatisfiedLinkError) {

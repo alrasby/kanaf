@@ -20,9 +20,11 @@ internal object NativeScanProtocol {
 
     private val shaPattern = Regex("[0-9a-f]{64}")
     private val keys = listOf("kind", "detail", "sha", "loaded", "rules", "self", "engine", "db")
+    private const val LOCAL_CLAM_SHA = "clamav.local-sha"
+    private const val OFFICIAL_CLAM_SHA = "clamav.official-sha"
     val responseKeys: List<String> = listOf("clamav", "yara-x").flatMap { engine ->
         keys.map { "$engine.$it" }
-    }
+    } + listOf(LOCAL_CLAM_SHA, OFFICIAL_CLAM_SHA)
 
     fun unavailable(reason: String): NativeScannerBridge.Report {
         val safeReason = reason.take(120).ifBlank { "scanner-unavailable" }
@@ -63,6 +65,8 @@ internal object NativeScanProtocol {
         }
         add("clamav", report.clamav)
         add("yara-x", report.yaraX)
+        report.localClamavSha256?.let { out[LOCAL_CLAM_SHA] = it }
+        report.officialClamavSha256?.let { out[OFFICIAL_CLAM_SHA] = it }
         return out
     }
 
@@ -97,6 +101,9 @@ internal object NativeScanProtocol {
         }
         val clam = one("clamav")
         val yara = one("yara-x")
-        return NativeScannerBridge.Report(clam.second, yara.second, listOf(clam.first, yara.first))
+        return NativeScannerBridge.Report(clam.second, yara.second, listOf(clam.first, yara.first),
+            localClamavSha256 = fields[LOCAL_CLAM_SHA]?.takeIf(shaPattern::matches),
+            officialClamavSha256 = fields[OFFICIAL_CLAM_SHA]?.takeIf(shaPattern::matches)
+        )
     }
 }

@@ -270,14 +270,14 @@ private fun KanafScreen(
                         AutomaticDeviceScan.StopReason.COVERAGE_LIMIT -> KanafMessage("بلغ الفحص حد التغطية لهذه الجلسة.", "The session coverage limit was reached.")
                         null -> KanafMessage.EMPTY
                     }
-                    fun failureStages(arabic: Boolean): String {
-                        if (scan.workerFailureStages.isEmpty()) return ""
-                        val label = if (arabic) "آخر مراحل أبلغ عنها المحرك قبل التوقف"
-                            else "Last scanner stages reported before interruption"
-                        val stages = scan.workerFailureStages.joinToString(" · ") {
-                            com.kanaf.alrasby.engine.ScanEvidenceText.workerStage(it, arabic)
+                    fun failureDetails(arabic: Boolean): String {
+                        if (scan.workerFailureReasons.isEmpty()) return ""
+                        return scan.workerFailureReasons.entries.joinToString("\n", postfix = "\n") { (failure, count) ->
+                            val stage = com.kanaf.alrasby.engine.ScanEvidenceText.workerStage(
+                                failure.stage.orEmpty(), arabic)
+                            val reason = com.kanaf.alrasby.engine.ScanEvidenceText.reason(failure.reason, arabic)
+                            "$stage · $reason × $count"
                         }
-                        return "$label: $stages.\n"
                     }
                     val sharedNote = when {
                         scan.sharedFilesAttempted > 0 -> KanafMessage("شمل الفحص ملفات مشتركة متاحة.", "The scan included accessible shared files.")
@@ -300,12 +300,14 @@ private fun KanafScreen(
                             "، ملفات بفحص غير مكتمل=" + scan.incomplete +
                             "، تحذيرات بنيوية=" + scan.structuralWarnings +
                             ".\n" +
-                            "فحوص المحركات المكتملة: ClamAV ${scan.clamavCompleted} · YARA-X ${scan.yaraCompleted}.\n" +
+                            "الفحوص المكتملة: ClamAV المحلي ${scan.localClamavCompleted} · قاعدة ClamAV الرسمية ${scan.officialClamavCompleted} · YARA-X ${scan.yaraCompleted}.\n" +
                             "أعيد استخدام نتيجة مكتملة لـ ${scan.reusedChecks} ملف بعد مطابقة البصمة والقواعد.\n" +
+                            (if (scan.retryTargets.isNotEmpty())
+                                "عناصر في انتظار دفعات الفحص التالية: ${scan.retryTargets.size}.\n" else "") +
                             (if (ending.ar.isNotEmpty()) ending.ar + "\n" else "") +
                             (if (scan.inventoryIssues > 0) "عناصر تعذّر حصرها: ${scan.inventoryIssues}.\n" else "") +
                             (if (scan.workerFailures > 0) "أعطال عملية المحرك: ${scan.workerFailures}.\n" else "") +
-                            failureStages(true) +
+                            failureDetails(true) +
                             (if (scan.yaraPaused) "توقف YARA-X بقية الجلسة بعد تعطل عملية الفحص.\n" else "") +
                             (if (scan.nativePaused) "أُوقف فحص المحركات لهذه الجلسة، واستمر فحص البصمات.\n" else "") +
                             sharedNote.ar + "\n" +
@@ -326,12 +328,14 @@ private fun KanafScreen(
                             ", files with incomplete inspection=" + scan.incomplete +
                             ", archive warnings=" + scan.structuralWarnings +
                             ".\n" +
-                            "Completed engine checks: ClamAV ${scan.clamavCompleted} · YARA-X ${scan.yaraCompleted}.\n" +
+                            "Completed checks: local ClamAV ${scan.localClamavCompleted} · official ClamAV database ${scan.officialClamavCompleted} · YARA-X ${scan.yaraCompleted}.\n" +
                             "Reused complete results for ${scan.reusedChecks} files with matching content and rules.\n" +
+                            (if (scan.retryTargets.isNotEmpty())
+                                "Items queued for later scan batches: ${scan.retryTargets.size}.\n" else "") +
                             (if (ending.en.isNotEmpty()) ending.en + "\n" else "") +
                             (if (scan.inventoryIssues > 0) "Items that could not be listed: ${scan.inventoryIssues}.\n" else "") +
                             (if (scan.workerFailures > 0) "Scanner process failures: ${scan.workerFailures}.\n" else "") +
-                            failureStages(false) +
+                            failureDetails(false) +
                             (if (scan.yaraPaused) "YARA-X paused for this session after the process failed.\n" else "") +
                             (if (scan.nativePaused) "Native checks paused for this session. Hash checks continued.\n" else "") +
                             sharedNote.en + "\n" + "Files per incomplete reason (a file may have several reasons):\n" +

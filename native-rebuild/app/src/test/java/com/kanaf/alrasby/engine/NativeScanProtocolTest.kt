@@ -51,6 +51,17 @@ class NativeScanProtocolTest {
         assertFalse(parsed.gates.any { it.ready })
     }
 
+    @Test fun localCoverageDoesNotTurnMissingOfficialCoverageIntoNoMatch() {
+        val report = NativeScanProtocol.unavailable("clamav-official-skipped-after-worker-exit")
+            .copy(gates = ready, localClamavSha256 = sha)
+        val fields = NativeScanProtocol.encode(report).toMutableMap()
+        fields["clamav.official-sha"] = "not-a-digest"
+        val parsed = NativeScanProtocol.decode(fields)
+        assertEquals(sha, parsed.localClamavSha256)
+        assertNull(parsed.officialClamavSha256)
+        assertTrue(parsed.clamav is AntivirusEngine.Verdict.Incomplete)
+    }
+
     @Test fun missingReadinessGateCannotReturnDetection() {
         val report = NativeScannerBridge.Report(
             AntivirusEngine.Verdict.Detected("EICAR", sha),
