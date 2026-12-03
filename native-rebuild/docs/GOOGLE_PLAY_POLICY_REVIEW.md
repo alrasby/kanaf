@@ -1,8 +1,8 @@
 # Kanaf Google Play policy review
 
 Reviewed on 3 December 2026 for Android application ID `kanaf.nabdhserv.net`.
-The review bundle is for internal validation. Play Console approval, device
-acceptance and upload signing are pending.
+The Kanaf 1.0 review bundle is for internal validation. Play Console approval
+and acceptance on physical devices are pending.
 
 ## What the Play build implements
 
@@ -13,7 +13,7 @@ acceptance and upload signing are pending.
 | Shared files | Play removes both `MANAGE_EXTERNAL_STORAGE` and `READ_EXTERNAL_STORAGE`. Users choose files or folders through Android's document picker. Automatic scans from Home cover accessible installed-app APKs. |
 | VPN and foreground service | Play uses Cloudflare's security-only DoH endpoint and publisher-signed threat domains. The compiled Play configuration disables cross-app advertising filters. Submit the VpnService and `specialUse` foreground service declarations with a video showing in-app and Quick Settings consent, the notification and how to stop filtering. |
 | Updates | Hash and hostname lists are downloaded over HTTPS and verified with the publisher key. Downloaded updates are data. Native engine binaries are supplied through an app release. |
-| App identity and uploading | The test AAB is unsigned. Use a separate Play upload key with Play App Signing. If the publisher wants direct APKs under this ID to update Play installations, enroll the already pinned app-signing identity through Google's supported encrypted import at first setup. |
+| App identity and uploading | CI signs the review AAB with the separate Play upload key and verifies its public certificate. Google Play App Signing signs Play-delivered APKs. If the publisher wants direct APKs under this ID to update Play installations, enroll the already pinned app-signing identity through Google's supported encrypted import at first setup. |
 | Security classification and efficacy | Samsung App Protection previously classified an older test APK. Repeat the check on the exact signed release. Test native-engine recovery, detection coverage, false positives, battery and network changes on physical ARM64 phones. |
 | Licenses | Review the obligations for ClamAV and its redistributed official CVDs, YARA-X, research rules and signed data. Provide notices and any applicable corresponding source before distributing. |
 
@@ -38,19 +38,22 @@ questionnaire. The following describes data flows visible in the source.
 | APK, file and folder scans | APKs, selected files, labels, SHA-256 values and package-signing comparisons are processed on the phone. Sharing a report is initiated by the user. |
 | Optional DNS VPN | Permitted DNS requests go to the Cloudflare security resolver over HTTPS. Cloudflare may process queried hostnames and the connecting IP. Optional diagnostics are RAM-only and cleared when disabled or the session ends. |
 | Optional destination check | When the user chooses to check a link destination, contacted web servers can receive the URL and connecting IP. Document redirect requests as part of the feature. |
+| Shared-link inspection | Links shared to Kanaf are checked locally upon receipt. DNS reputation and destination checks require a separate user action. |
 | Threat-list downloads | The HTTPS host receives a request and the connection IP. Update requests do not send scan files or installed-app inventories. |
 | Vault and settings | Encrypted vault copies, settings and app-permission baselines are held locally. Users can delete vault contents and clear the app's data. |
 
-Publish a public HTTPS privacy policy that names Kanaf and its publisher,
-provides a privacy contact, and documents data handling and retention.
-Link it in Play Console and inside the Play build. Review the sending and
+The Play build links to the public Android privacy policy in Settings. Use
+this same URL in Play Console. [Kanaf for Android privacy policy](https://github.com/alrasby/kanaf/blob/409446c7777d1f4449d80385eafe20d139b80b8c/docs/KANAF_ANDROID_PRIVACY.md) Review the sending and
 transient processing exceptions in the Data safety guidance before making
 any declaration. [Data safety guidance](https://support.google.com/googleplay/android-developer/answer/10787469)
 
 ## Release checks
 
-1. Capture evidence on real devices for scanning completion, APK permissions,
-   cancellation, DNS consent and disconnect, IPv4 and IPv6, and battery use.
+1. Use the same physical phone that previously interrupted the scan and a
+   lower-memory ARM64 phone. Capture the APK/build revision, scope and report
+   after a large inventory scan, screen-off and resume, and cancellation.
+   Verify DNS consent and disconnect, IPv4 and IPv6, and battery use. Verify
+   a signed feed refresh and repeat link inspection offline with the stored feed.
 2. Complete the applicable declarations in Play Console and submit the signed
    AAB to testing. For a newly created personal developer account that falls
    under the testing requirement, Google requires 12 testers opted in for

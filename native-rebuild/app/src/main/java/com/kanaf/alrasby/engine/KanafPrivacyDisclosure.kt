@@ -8,6 +8,8 @@ import com.kanaf.alrasby.BuildConfig
  * promise that the provider keeps no DNS logs.
  */
 object KanafPrivacyDisclosure {
+    const val PLAY_POLICY_URL = "https://github.com/alrasby/kanaf/blob/" +
+        "409446c7777d1f4449d80385eafe20d139b80b8c/docs/KANAF_ANDROID_PRIVACY.md"
     const val VPN_TITLE_AR = "موافقة منفصلة على خدمة DNS وVPN"
     const val VPN_TITLE_EN = "Separate DNS and VPN consent"
 
@@ -54,14 +56,14 @@ object KanafPrivacyDisclosure {
             "المسموح بها عبر HTTPS إلى Cloudflare DNS الأمني، الذي يحجب البرمجيات الخبيثة والتصيد وليس الإعلانات؛ "
          else "المسموح بها عبر HTTPS إلى مزوّد AdGuard DNS الخارجي الذي اخترته؛ ") +
         "قد يتلقى المزوّد أسماء النطاقات وعنوان IP ويطبّق سياسة الخصوصية الخاصة به.\n\n" +
-        "التحديثات: عند اختيار تحديث قواعد الكشف أو تفعيل تحديثها اليومي، يتصل التطبيق بعنوان HTTPS المخصص للناشر " +
+        "التحديثات: يتصل كنف بخادم الناشر عبر HTTPS عند طلب التحديث أو تشغيل التحقق اليومي، ويمكن إيقافه من الإعدادات. " +
+        "قد يرى الخادم عنوان اتصالك. " +
         "للتحقق من قواعد موقّعة. الخزنة تحتفظ بنسخ مشفرة داخل التطبيق باستخدام Android Keystore؛ " +
         "يمكنك حذفها يدويًا. تُزال بيانات التطبيق المحلية عند إلغاء التثبيت وفق نظام أندرويد.\n\n" +
-        "كشف وجهة الرابط اختياري ويتصل بالموقع بعنوان الرابط الكامل وعنوان اتصالك، دون إرسال ملفات تعريف ارتباط أو تنزيل جسم الصفحة. تحفظ مقارنة شهادات التطبيقات وصلاحياتها محليًا.\n\n" +
+        "تُحلّل الروابط التي تشاركها مع كنف على الجهاز. كشف وجهة الرابط اختياري ويتصل بالموقع بعنوان الرابط الكامل وعنوان اتصالك، دون إرسال ملفات تعريف ارتباط أو تنزيل جسم الصفحة. تحفظ مقارنة شهادات التطبيقات وصلاحياتها محليًا.\n\n" +
         "التصاريح: عرض التطبيقات والوصول إلى الملفات المشتركة وVPN ميزات تتطلب موافقتك أو " +
         "أذونات أندرويد؛ لا يمكن قراءة البيانات الخاصة بالتطبيقات الأخرى.\n\n" +
-        "الناشر: NabdhServ.Net. للاستفسارات عن الخصوصية استخدم قنوات التواصل على موقع الناشر. " +
-        "تتطلب نسخة المتجر كذلك صفحة سياسة خصوصية عامة موثقة."
+        "الناشر: NabdhServ.Net. تجد طريقة التواصل في صفحة سياسة الخصوصية العامة."
 
     val PRIVACY_EN = "Kanaf: in-app privacy policy.\n\n" +
         "Scanning: files you select and Android-visible installed packages are inspected locally " +
@@ -72,12 +74,11 @@ object KanafPrivacyDisclosure {
             "queries are sent over HTTPS to Cloudflare security DNS for malware and phishing protection, not ad blocking. "
          else "queries are sent over HTTPS to your chosen independent AdGuard DNS provider. ") +
         "The provider may receive domain names and your connecting IP address, under its own privacy policy.\n\n" +
-        "Updates: when you request threat-rule updates or enable daily signed updates, the app contacts the publisher-configured " +
-        "HTTPS address for signed rules. The encrypted vault stores copies locally using Android " +
+        "Updates: Kanaf contacts the publisher-configured HTTPS address when you request an update or daily checks run. " +
+        "You can disable daily checks in Settings. The download server may see your connection IP. The app verifies signed rules. The encrypted vault stores copies locally using Android " +
         "Keystore; you can remove them manually. Android deletes local app data on uninstall.\n\n" +
-        "Link destination inspection is optional and contacts the destination with the full URL and connection IP; no page bodies or cookies are sent. Local package-signing and permission baselines are stored on device.\n\n" +
+        "Links you share with Kanaf are checked on device. Destination inspection is optional and contacts the destination with the full URL and connection IP; no page bodies or cookies are sent. Local package-signing and permission baselines are stored on device.\n\n" +
         "Permissions: app visibility, shared-file access and VPN are subject to user choices and " +
         "Android permissions. Private data belonging to other apps cannot be read.\n\n" +
-        "Publisher: NabdhServ.Net. Contact the publisher through its website for privacy inquiries. " +
-        "A verified publicly hosted privacy policy is also required before a Play release."
+        "Publisher: NabdhServ.Net. Contact options appear in the public privacy policy."
 }

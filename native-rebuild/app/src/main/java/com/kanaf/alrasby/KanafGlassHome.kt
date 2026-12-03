@@ -57,6 +57,7 @@ import com.kanaf.alrasby.engine.DnsActivityLog
 import com.kanaf.alrasby.engine.DnsDiagnosticPreferences
 import com.kanaf.alrasby.engine.SafeRedirectInspector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 
 private const val SCAN_TOOLS_PAGE = 10
 private const val DIAGNOSTICS_PAGE = 11
@@ -173,6 +174,8 @@ fun KanafGlassHome(
     var confirmQuarantine by remember { mutableStateOf(false) }
     var confirmVpn by remember { mutableStateOf(false) }
     var showPrivacyPolicy by remember { mutableStateOf(false) }
+    val uriHandler = LocalUriHandler.current
+    var privacyLinkFailed by remember { mutableStateOf(false) }
     var customPrivateDns by rememberSaveable { mutableStateOf("") }
     var detailsOpen by rememberSaveable { mutableStateOf(false) }
     var fileDetailsOpen by remember(status) { mutableStateOf(false) }
@@ -1290,6 +1293,17 @@ fun KanafGlassHome(
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                                 .testTag("kanaf_privacy_policy")) {
                             Text(tr("قراءة سياسة الخصوصية", "Read privacy policy"))
+                        }
+                        if (BuildConfig.KANAF_PLAY_DNS_SECURITY_ONLY) {
+                            TextButton(onClick = {
+                                privacyLinkFailed = runCatching {
+                                    uriHandler.openUri(KanafPrivacyDisclosure.PLAY_POLICY_URL)
+                                }.isFailure
+                            }) { Text(tr("سياسة الخصوصية على الويب", "Online privacy policy")) }
+                            if (privacyLinkFailed) {
+                                Text(tr("تعذّر فتح المتصفح.", "Could not open a browser."),
+                                    color = MaterialTheme.colorScheme.error)
+                            }
                         }
                         Spacer(Modifier.height(12.dp))
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
