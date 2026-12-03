@@ -58,6 +58,9 @@ import com.kanaf.alrasby.engine.DnsDiagnosticPreferences
 import com.kanaf.alrasby.engine.SafeRedirectInspector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 
 private const val SCAN_TOOLS_PAGE = 10
 private const val DIAGNOSTICS_PAGE = 11
@@ -153,7 +156,9 @@ fun KanafGlassHome(
     onOpenSystemApps: () -> Unit,
     onOpenWebsite: () -> Unit
 ) {
-    val appContext = LocalContext.current.applicationContext
+    val hostContext = LocalContext.current
+    val appContext = hostContext.applicationContext
+    val hostLifecycle = (hostContext as? LifecycleOwner)?.lifecycle
     val panelScope = rememberCoroutineScope()
     var healthSummary by remember { mutableStateOf("") }
     var installSummary by remember { mutableStateOf("") }
@@ -218,11 +223,14 @@ fun KanafGlassHome(
         }
     }
     // Refresh only while the DNS screen is visible, with no domain-history storage.
-    LaunchedEffect(page, vpnRequested) {
+    val refreshDnsStats by rememberUpdatedState(onRefreshDnsStats)
+    LaunchedEffect(page, vpnRequested, hostLifecycle) {
         if (page == 9 && vpnRequested) {
-            while (true) {
-                onRefreshDnsStats()
-                delay(2000)
+            hostLifecycle?.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                while (true) {
+                    refreshDnsStats()
+                    delay(2000)
+                }
             }
         }
     }
@@ -1097,7 +1105,7 @@ fun KanafGlassHome(
                         Text(tr("محركات الكشف", "Detection engines"), color = ink,
                             style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.height(10.dp))
-                        Text("ClamAV 1.4.6", color = if (dark) Aqua else Teal,
+                        Text("ClamAV 1.4.7", color = if (dark) Aqua else Teal,
                             style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         Text(tr(
                             "مكتبة ARM64 أصلية. لا تُعتمد نتائجها حتى تنجح قواعد الاختبار والفحص الذاتي.",

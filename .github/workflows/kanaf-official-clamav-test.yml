@@ -25,7 +25,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
-      KANAF_VERSION_CODE: '7'
+      KANAF_VERSION_CODE: '8'
       KANAF_PUBLISHER_HASH_FEED_URL: https://raw.githubusercontent.com/alrasby/kanaf/publisher-feeds/signatures.zip
       KANAF_PUBLISHER_DOMAIN_FEED_URL: https://raw.githubusercontent.com/alrasby/kanaf/publisher-feeds/domains.zip
     steps:
@@ -48,17 +48,26 @@ jobs:
           echo "19a166b6d397b59d51b2d6945e42acaf40004a9d4e786cc3fb690c11f2dedd11  $apk" | sha256sum -c
           directory=native-rebuild/app/src/main/jniLibs/arm64-v8a
           mkdir -p "$directory"
+          clam_run=47140722416
+          test "$(gh run view "$clam_run" --repo "$GITHUB_REPOSITORY" --json conclusion --jq .conclusion)" = success
+          gh run download "$clam_run" --repo "$GITHUB_REPOSITORY" \
+            -n kanaf-clamav-arm64-diagnostics -D "$RUNNER_TEMP/clamav-arm64"
+          grep -Fx '664452aed0a0e53f1c5cd9cdda0f4f4b5714c292' "$RUNNER_TEMP/clamav-arm64/revision.txt"
+          for library in libclamav.so libclammspack.so; do
+            install -m 644 "$RUNNER_TEMP/clamav-arm64/arm64-output/$library" "$directory/$library"
+          done
+          unzip -p "$apk" "lib/arm64-v8a/libyara_x_capi.so" > "$directory/libyara_x_capi.so"
           for library in libclamav.so libclammspack.so libyara_x_capi.so; do
-            unzip -p "$apk" "lib/arm64-v8a/$library" > "$directory/$library"
             python3 native-rebuild/tools/verify_arm64_elf.py --require-16kb "$directory/$library"
+            sha256sum "$directory/$library"
           done
       - name: Prepare original Cisco signature databases
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
           curl --fail --location --retry 2 -o clamav.deb \
-            https://github.com/Cisco-Talos/clamav/releases/download/clamav-1.4.6/clamav-1.4.6.linux.x86_64.deb
-          echo 'd3ee9e401974855a1edc1761b1425417d126de618d5f0c91cd51209f69f6fcc2  clamav.deb' | sha256sum -c
+            https://github.com/Cisco-Talos/clamav/releases/download/clamav-1.4.7/clamav-1.4.7.linux.x86_64.deb
+          echo '3bbb8ac72e9f9238d51ec6d52d8c34ab78967061ce6d15908fcbe4c4fb2bea3a  clamav.deb' | sha256sum -c
           dpkg-deb -x clamav.deb clam
           export PATH="$RUNNER_TEMP/clam/usr/local/bin:$PATH"
           export LD_LIBRARY_PATH="$RUNNER_TEMP/clam/usr/local/lib"

@@ -117,7 +117,7 @@ object ProtectionHealth {
                             "قاعدة ClamAV اليومية متقادمة. تحقق من توفر إصدار أحدث من كنف.",
                             "The ClamAV daily database is stale. Check for a newer Kanaf release."))
                 },
-            tr("إصدارات المحركات في هذا البناء", "Engine versions in this build") + ": ClamAV 1.4.6 · YARA-X 0.13.0",
+            tr("إصدارات المحركات في هذا البناء", "Engine versions in this build") + ": ClamAV 1.4.7 · YARA-X 0.13.0",
             tr("حزمة بصمات الناشر", "Publisher hash feed") + ": " + (repo?.let {
                 "v${it.version} · ${it.count} · " + tr("بصمات تطابق الملف الكامل", "exact-file hashes") +
                     publisherDate("hash", it.sha256, it.installedAt, 30)

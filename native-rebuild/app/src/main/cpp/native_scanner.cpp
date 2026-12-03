@@ -52,7 +52,7 @@ std::string clamScan(const char* file, const char* database, bool useDefaultMatc
 
     auto getVersion = symbol<const char* (*)()>(lib, "cl_retver");
     // The ClamAV function-pointer ABI, scan flags and field ordinals below
-    // are pinned to 1.4.6. Refuse another runtime even if its .so loads.
+    // are pinned to 1.4.7. Refuse another runtime even if its .so loads.
     if (!getVersion || !kanaf::isPinnedClamRuntime(getVersion())) {
         dlclose(lib);
         return incomplete("clamav-version-mismatch");
@@ -121,7 +121,7 @@ std::string clamScan(const char* file, const char* database, bool useDefaultMatc
             const char* name = nullptr;
             unsigned long scanned = 0;
             ClScanOptions options{};
-            // ClamAV 1.4.6 parsers: archive, ELF, PDF, HTML, PE.
+            // ClamAV 1.4.7 parsers: archive, ELF, PDF, HTML, PE.
             // Alert on engine resource limit exhaustion; never label it malware or clean.
             if (!exactFileOnly) {
                 options.parse = 0x1 | 0x2 | 0x4 | 0x100 | 0x200;
@@ -133,7 +133,7 @@ std::string clamScan(const char* file, const char* database, bool useDefaultMatc
             __android_log_print(ANDROID_LOG_INFO, "KanafClamNative",
                 "ClamAV scan code=%d scannedUnits=%lu", verdict, scanned);
             // A diagnostic on the harmless built-in EICAR vector only.
-            // ClamAV 1.4.6's cli_magic_scan has a direct raw-pattern path
+            // ClamAV 1.4.7's cli_magic_scan has a direct raw-pattern path
             // when no parse or heuristic options are enabled. Check whether
             // the options, rather than the database, suppress matching.
             // This result is NEVER returned as the verdict or a readiness gate.
@@ -248,7 +248,7 @@ public:
         const char* name = nullptr;
         unsigned long scanned = 0;
         ClScanOptions options{};
-        options.parse = 0x1fff;  // All standard 1.4.6 parsers.
+        options.parse = 0x1fff;  // All standard 1.4.7 parsers.
         options.general = 0x4;
         options.heuristic = 0x4;
         const int status = scan_(file, &name, &scanned, engine_, &options);

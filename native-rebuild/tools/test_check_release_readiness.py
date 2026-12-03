@@ -23,7 +23,7 @@ class ReleaseReadinessTest(unittest.TestCase):
         report = {
             "schema": 1, "git_tree_sha256": "a"*64,
             "native": {
-                "clamav": "1.4.6", "abi": "arm64-v8a",
+                "clamav": "1.4.7", "abi": "arm64-v8a",
                 "physical_device": False,
                 "clamav_eicar_detected": False, "clamav_benign_no_match": True,
                 "yara_eicar_detected": True, "yara_benign_no_match": True,

@@ -96,6 +96,7 @@ class KanafDnsVpnService : VpnService() {
         }
     }
     private var reader: Thread? = null
+    private var providerProbe: Thread? = null
     private var starting = false
     private var userSession = false
     private val startHandler = Handler(Looper.getMainLooper())
@@ -126,6 +127,8 @@ class KanafDnsVpnService : VpnService() {
         switching = false
         switchGeneration.incrementAndGet()
         startHandler.removeCallbacksAndMessages(null)
+        providerProbe?.interrupt()
+        providerProbe = null
         val current = tun
         tun = null
         try { current?.close() } catch (_: IOException) {}
@@ -148,7 +151,7 @@ class KanafDnsVpnService : VpnService() {
         switching = true
         switchError = null
         val generation = switchGeneration.incrementAndGet()
-        Thread({
+        providerProbe = Thread({
             val ready = runCatching {
                 DnsSecureResolver.isReachable(this, requested)
             }.getOrDefault(false)
@@ -165,8 +168,9 @@ class KanafDnsVpnService : VpnService() {
                     switchError = "New encrypted DNS provider could not be verified"
                 }
                 switching = false
+                providerProbe = null
             }
-        }, "kanaf-doh-provider-check").start()
+        }, "kanaf-doh-provider-check").also { it.start() }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -218,12 +222,14 @@ class KanafDnsVpnService : VpnService() {
             return
         }
         val selected = DnsProviderStore.selected(this)
-        Thread({
+        val generation = switchGeneration.incrementAndGet()
+        providerProbe = Thread({
             val reachable = runCatching {
                 DnsSecureResolver.isReachable(this, selected)
             }.getOrDefault(false)
             startHandler.post {
-                if (!starting) return@post
+                if (!starting || generation != switchGeneration.get()) return@post
+                providerProbe = null
                 if (!reachable || !PrivateDnsCompatibility.read(this).allowsLocalVpn ||
                     DnsProviderStore.selected(this) != selected) {
                     stopSelf()
@@ -260,7 +266,7 @@ class KanafDnsVpnService : VpnService() {
                     stopSelf()
                 }
             }
-        }, "kanaf-doh-preflight").start()
+        }, "kanaf-doh-preflight").also { it.start() }
     }
 
     private fun notification(): Notification {

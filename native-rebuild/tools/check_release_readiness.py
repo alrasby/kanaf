@@ -29,7 +29,7 @@ def validate(report, *, today=None):
     required(report.get("schema") == 1, "evidence-schema")
     required(is_digest(report.get("git_tree_sha256", "")), "source-tree-digest")
     native = report.get("native") if isinstance(report.get("native"), dict) else {}
-    required(native.get("clamav") == "1.4.6", "patched-clamav-version")
+    required(native.get("clamav") == "1.4.7", "patched-clamav-version")
     required(native.get("abi") == "arm64-v8a", "native-arm64-abi")
     required(native.get("physical_device") is True, "physical-arm64-device-test")
     required(native.get("page_size_bytes") == 16384 and

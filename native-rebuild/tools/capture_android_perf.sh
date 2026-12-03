@@ -16,8 +16,15 @@ adb_kanaf() {
     adb "$@"
   fi
 }
-package_name="kanaf.nabdhserv.net"
-adb_kanaf wait-for-device
+package_name="${KANAF_PROFILE_PACKAGE:-kanaf.nabdhserv.net}"
+case "$package_name" in
+  kanaf.nabdhserv.net|kanaf.nabdhserv.net.preview) ;;
+  *) echo "Select a Kanaf distribution or preview package." >&2; exit 2 ;;
+esac
+if [[ "$(adb_kanaf get-state 2>/dev/null)" != device ]]; then
+  echo "No authorized Android device is connected." >&2
+  exit 2
+fi
 if ! adb_kanaf shell pm list packages "$package_name" |
     grep -Fx "package:$package_name" >/dev/null; then
   echo "Kanaf is not installed on this Android device" >&2

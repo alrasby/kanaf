@@ -280,7 +280,7 @@ object NativeScannerBridge {
                 EICAR_SHA256 + "\" }\n") else yaraRules
             clamGate = NativeEngineGate("clamav", libraries.clamavLoaded,
                 clamRulesOK && (!production || realClam != null), clamOK,
-                engineVersion = "1.4.6",
+                engineVersion = "1.4.7",
                 rulesVersion = if (production) "research-native-v2" else "local-engine-diagnostic-v1")
             yaraGate = NativeEngineGate("yara-x", libraries.yaraXLoaded,
                 yaraRulesOK && (!production || realYara != null), yaraOK,

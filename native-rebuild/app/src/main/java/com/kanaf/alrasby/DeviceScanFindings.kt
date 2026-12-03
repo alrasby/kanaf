@@ -39,7 +39,7 @@ internal fun AutomaticDeviceScan.Finding.explanation(arabic: Boolean) =
 internal fun AutomaticDeviceScan.Report.detectionReport(arabic: Boolean): String = buildString {
     appendLine(if (arabic) "كنف · مراجعة تنبيه محتمل" else "Kanaf · Detection review")
     appendLine("${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · ${BuildConfig.KANAF_BUILD_REVISION}")
-    appendLine("ClamAV 1.4.6 · YARA-X 0.13.0")
+    appendLine("ClamAV 1.4.7 · YARA-X 0.13.0")
     appendLine(if (arabic) "تطابقات $matches · تحذيرات بنيوية $structuralWarnings · نتائج غير مكتملة $incomplete"
         else "$matches matches · $structuralWarnings archive warnings · $incomplete incomplete inspections")
     findings.map { it.evidence(arabic) }.distinct().take(6).forEach { appendLine(it) }
