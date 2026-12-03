@@ -62,13 +62,13 @@ class SignatureRepository(private val context: Context) {
         AtomicFile(verifiedBundle).openRead().use { VerifiedSignatureBundle.read(it).version }
     } else 0L
 
-    data class Status(val version: Long, val sha256: String, val count: Int)
+    data class Status(val version: Long, val sha256: String, val count: Int, val installedAt: Long)
 
     fun status(): Status = synchronized(bootstrapLock) {
         val rows = load()
         check(hasCommittedState(verifiedBundle)) { "signed-database-unavailable" }
         val record = AtomicFile(verifiedBundle).openRead().use { VerifiedSignatureBundle.read(it) }
-        Status(record.version, record.sha256, rows.size)
+        Status(record.version, record.sha256, rows.size, verifiedBundle.lastModified())
     }
 
     internal data class Snapshot(val version: Long, val rows: Map<String, String>)

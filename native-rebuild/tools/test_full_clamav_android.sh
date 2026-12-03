@@ -20,9 +20,9 @@ adb shell am instrument -w -r -e class "$ipc#yaraStageDeathRetriesWithOfficialCl
   "${test_app_id}.test/androidx.test.runner.AndroidJUnitRunner" | tee -a android-runtime.txt
 grep -Eq 'OK \(5 tests\)' android-runtime.txt
 ! grep -Eq 'FAILURES|INSTRUMENTATION_FAILED' android-runtime.txt
-adb shell am instrument -w -r -e class "$scan#targetedRetryChecksOnlyItsSelectedInstalledApk,com.kanaf.alrasby.SignedDomainFeedAndroidTest" \
+adb shell am instrument -w -r -e class "$scan#targetedRetryChecksOnlyItsSelectedInstalledApk,com.kanaf.alrasby.SignedDomainFeedAndroidTest,com.kanaf.alrasby.CompletedDeviceChecksAndroidTest" \
   "${test_app_id}.test/androidx.test.runner.AndroidJUnitRunner" | tee -a android-runtime.txt
-grep -Eq 'OK \(2 tests\)' android-runtime.txt
+grep -Eq 'OK \(3 tests\)' android-runtime.txt
 ! grep -Eq 'FAILURES|INSTRUMENTATION_FAILED' android-runtime.txt
 
 if [[ "${KANAF_TEST_SIGNED_PUBLISHER_FEEDS:-}" == "true" ]]; then
@@ -55,4 +55,14 @@ if [[ -n "${KANAF_TEST_OWNER_CANDIDATE:-}" ]]; then
   sleep 2
   adb shell pidof kanaf.nabdhserv.net >/dev/null
   printf '%s\n' 'Non-debug owner candidate installed and launched on Android.' | tee -a android-runtime.txt
+fi
+
+if [[ -n "${KANAF_TEST_PREVIEW_APK:-}" ]]; then
+  adb install "$KANAF_TEST_PREVIEW_APK"
+  launch="$(adb shell am start -W -n kanaf.nabdhserv.net.preview/com.kanaf.alrasby.MainActivity | tr -d '\r')"
+  printf '%s\n' "$launch" | tee -a android-runtime.txt
+  grep -Fxq 'Status: ok' <<< "$launch"
+  sleep 2
+  adb shell pidof kanaf.nabdhserv.net.preview >/dev/null
+  printf '%s\n' 'The installable Play preview APK launched on Android.' | tee -a android-runtime.txt
 fi

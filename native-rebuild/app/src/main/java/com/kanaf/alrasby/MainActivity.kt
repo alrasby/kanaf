@@ -277,20 +277,11 @@ private fun KanafScreen(
                         scan.sharedStorageGranted -> KanafMessage("لم يُعالج أي ملف مشترك في هذه الجلسة.", "No shared files were processed in this session.")
                         else -> KanafMessage("اقتصر النطاق على حزم التطبيقات.", "The scan scope was installed app packages.")
                     }
-                    val evidenceAr = scan.findings.joinToString("\n") {
-                        it.source + " — " + if (it.isSignature)
-                            com.kanaf.alrasby.engine.ThreatFamily.label(it.label, true) +
-                                " (" + it.label + ")" else
-                            "تحذير في بنية الأرشيف؛ ليس إثبات إصابة"
-                    }
-                    val evidenceEn = scan.findings.joinToString("\n") {
-                        it.source + " — " + if (it.isSignature)
-                            com.kanaf.alrasby.engine.ThreatFamily.label(it.label, false) +
-                                " (" + it.label + ")" else
-                            "Archive structure warning; not a malware diagnosis"
-                    }
+                    val evidenceAr = scan.findings.joinToString("\n") { it.explanation(true) }
+                    val evidenceEn = scan.findings.joinToString("\n") { it.explanation(false) }
                     KanafMessage(
-                        (if (scan.targetedRetry) "نتيجة إعادة فحص العناصر المحددة.\n" else "") +
+                        (if (evidenceAr.isNotEmpty()) evidenceAr.lineSequence().first() + "\n" else "") +
+                            (if (scan.targetedRetry) "نتيجة إعادة فحص العناصر المحددة.\n" else "") +
                             "انتهت المحاولة: تطبيقات=" + scan.installedApps +
                             "، ملفات APK=" + scan.appApksAttempted +
                             "، ملفات مشتركة=" + scan.sharedFilesAttempted +
@@ -304,6 +295,7 @@ private fun KanafScreen(
                             "، تحذيرات بنيوية=" + scan.structuralWarnings +
                             ".\n" +
                             "فحوص المحركات المكتملة: ClamAV ${scan.clamavCompleted} · YARA-X ${scan.yaraCompleted}.\n" +
+                            "أعيد استخدام نتيجة مكتملة لـ ${scan.reusedChecks} ملف بعد مطابقة البصمة والقواعد.\n" +
                             (if (ending.ar.isNotEmpty()) ending.ar + "\n" else "") +
                             (if (scan.inventoryIssues > 0) "عناصر تعذّر حصرها: ${scan.inventoryIssues}.\n" else "") +
                             (if (scan.workerFailures > 0) "أعطال عملية المحرك: ${scan.workerFailures}.\n" else "") +
@@ -315,7 +307,8 @@ private fun KanafScreen(
                                 com.kanaf.alrasby.engine.ScanEvidenceText.reason(it.key, true) + " × " + it.value
                             } + "\n" + evidenceAr.take(2200) +
                             "\nبصمات أندرويد من ESET وقواعد محتوى Linux/ELF من ESET وReversingLabs. تكرار البصمة في المحركات مصدر واحد. عدم التطابق لا يثبت السلامة. لم يُحذف أي ملف.",
-                        (if (scan.targetedRetry) "Targeted rescan results.\n" else "") +
+                        (if (evidenceEn.isNotEmpty()) evidenceEn.lineSequence().first() + "\n" else "") +
+                            (if (scan.targetedRetry) "Targeted rescan results.\n" else "") +
                             "Attempted: installed apps=" + scan.installedApps +
                             ", APK files=" + scan.appApksAttempted +
                             ", shared files=" + scan.sharedFilesAttempted +
@@ -329,6 +322,7 @@ private fun KanafScreen(
                             ", archive warnings=" + scan.structuralWarnings +
                             ".\n" +
                             "Completed engine checks: ClamAV ${scan.clamavCompleted} · YARA-X ${scan.yaraCompleted}.\n" +
+                            "Reused complete results for ${scan.reusedChecks} files with matching content and rules.\n" +
                             (if (ending.en.isNotEmpty()) ending.en + "\n" else "") +
                             (if (scan.inventoryIssues > 0) "Items that could not be listed: ${scan.inventoryIssues}.\n" else "") +
                             (if (scan.workerFailures > 0) "Scanner process failures: ${scan.workerFailures}.\n" else "") +
@@ -1371,6 +1365,18 @@ private fun KanafScreen(
             ?.takeIf { it.isNotEmpty() }?.let { targets ->
                 { if (!busy) deviceScan.start(sharedStorageAccess, targets) }
             },
+        canResumeDeviceScan = deviceScanState.interruption?.canResume == true,
+        onShareDetectionReport = deviceScanState.result?.getOrNull()?.takeIf { it.findings.isNotEmpty() }
+            ?.let { scan -> {
+                val report = scan.detectionReport(arabic)
+                runCatching {
+                    activity.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, report)
+                    }, localized("مشاركة ملخص التنبيه", "Share detection summary")))
+                }.onFailure { vaultStatus = KanafMessage("تعذر فتح واجهة المشاركة", "Sharing is unavailable") }
+                Unit
+            } },
         onStopDeviceScan = deviceScan::stop,
         autoScanProgress = autoScanProgress,
         sharedStorageAccess = sharedStorageAccess,

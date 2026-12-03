@@ -113,6 +113,8 @@ fun KanafGlassHome(
     onPickFile: () -> Unit,
     deviceScanStatus: String,
     onDeviceScan: () -> Unit,
+    canResumeDeviceScan: Boolean,
+    onShareDetectionReport: (() -> Unit)?,
     onScanChosenFolder: () -> Unit,
     fileScanSummary: String,
     onRetryFileScan: (() -> Unit)?,
@@ -483,6 +485,16 @@ fun KanafGlassHome(
                                     .testTag("scan_report_details")) {
                                 Text(if (detailsOpen) tr("إخفاء التفاصيل", "Hide details")
                                     else tr("عرض التقرير", "View report"))
+                            }
+                            if (canResumeDeviceScan) {
+                                TextButton(onClick = onDeviceScan, enabled = !busy) {
+                                    Text(tr("استئناف الفحص", "Resume scan"))
+                                }
+                            }
+                            onShareDetectionReport?.let { share ->
+                                TextButton(onClick = share, enabled = !busy) {
+                                    Text(tr("مشاركة ملخص التنبيه", "Share detection summary"))
+                                }
                             }
                             onRetryIncompleteScan?.let { retry ->
                                 TextButton(onClick = retry, enabled = !busy,

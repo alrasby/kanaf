@@ -35,10 +35,40 @@ object ProtectionHealth {
         val store = prefs(context)
         fun tr(ar: String, en: String) = if (arabic) ar else en
         fun state(value: Boolean) = if (value) tr("مفعل", "On") else tr("متوقف", "Off")
-        fun date(key: String) = store.getLong(key, 0L).takeIf { it > 0 }?.let {
+        fun date(value: Long) = value.takeIf { it > 0 }?.let {
             java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
                 .format(java.util.Date(it))
         } ?: tr("لم يُسجل بعد", "Not recorded")
+        val now = System.currentTimeMillis()
+        fun ageWarning(value: Long, days: Long, warning: String): String = when {
+            value <= 0 || value > now -> " · " + tr("تعذر التحقق من الحداثة", "Freshness unknown")
+            now - value >= TimeUnit.DAYS.toMillis(days) -> "\n⚠ " + warning
+            else -> ""
+        }
+        val clam = OfficialClamDatabase.describe(context)
+        val daily = clam.firstOrNull { it.name == "daily.cvd" }
+        val releaseDates = runCatching {
+            context.assets.open("publisher_feed_provenance.tsv").bufferedReader().useLines { lines ->
+                lines.map { line ->
+                    val (kind, digest, seconds) = line.split('\t')
+                    (kind to digest) to seconds.toLong().also { check(it in 1..32_503_680_000L) } * 1000L
+                }.toMap()
+            }
+        }.getOrDefault(emptyMap())
+        fun publisherDate(kind: String, digest: String?, installed: Long, maxAge: Long): String {
+            val published = digest?.let { releaseDates[kind to it] }
+            val since = published ?: installed
+            return "\n" + tr("تاريخ التثبيت", "Installed") + " " + date(installed) +
+                "\n" + if (published == null) {
+                    tr("تاريخ النشر غير متاح.", "Publication date unavailable.") +
+                        ageWarning(since, maxAge, tr("مضت مدة طويلة على تثبيت القائمة. تحقق من التحديثات.",
+                            "This feed has been installed for an extended period. Check for updates."))
+                } else {
+                    tr("تاريخ النشر في قناة كنف", "Published on the Kanaf feed channel") +
+                        " " + date(published) + ageWarning(since, maxAge,
+                        tr("هذه القائمة متقادمة. تحقق من التحديثات.", "This feed is stale. Check for updates."))
+                }
+        }
         val repo = runCatching { SignatureRepository(context).status() }.getOrNull()
         val domains = DnsThreatFeed.current(context)
         val notifications = Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
@@ -52,19 +82,33 @@ object ProtectionHealth {
             tr("بناء كنف", "Kanaf build") + ": " + com.kanaf.alrasby.BuildConfig.VERSION_NAME +
                 " · " + com.kanaf.alrasby.BuildConfig.KANAF_BUILD_REVISION,
             tr("قاعدة ClamAV الرسمية", "Official ClamAV database") + ": " +
-                if (OfficialClamDatabase.bundled) tr("مضمّنة في هذا البناء", "Bundled in this build")
-                else tr("تُستخدم القواعد المحلية", "Uses local rules"),
+                when {
+                    !OfficialClamDatabase.bundled -> tr("تُستخدم قواعد محلية محدودة", "Uses limited local rules")
+                    daily == null -> tr("مضمّنة، وتاريخ قاعدة daily غير متاح", "Bundled; daily database date unavailable")
+                    else -> tr("قواعد عامة تشمل أندرويد", "General malware rules including Android") + "\n" +
+                        clam.joinToString("\n") {
+                            "${it.name} · v${it.version} · ${it.signatures} · ${date(it.builtAt)}"
+                        } + ageWarning(daily.builtAt, 7, tr(
+                            "قاعدة ClamAV اليومية متقادمة. تحقق من توفر إصدار أحدث من كنف.",
+                            "The ClamAV daily database is stale. Check for a newer Kanaf release."))
+                },
             tr("إصدارات المحركات في هذا البناء", "Engine versions in this build") + ": ClamAV 1.4.6 · YARA-X 0.13.0",
-            tr("حزمة بصمات الناشر", "Publisher hash feed") + ": " + (repo?.let { "v${it.version} · ${it.count}" } ?: tr("غير متاحة", "Unavailable")),
+            tr("حزمة بصمات الناشر", "Publisher hash feed") + ": " + (repo?.let {
+                "v${it.version} · ${it.count} · " + tr("بصمات تطابق الملف الكامل", "exact-file hashes") +
+                    publisherDate("hash", it.sha256, it.installedAt, 30)
+            } ?: tr("غير متاحة", "Unavailable")),
             tr("قائمة النطاقات الموقّعة", "Signed domain feed") + ": " +
                 when {
-                    domains.version > 0 -> "v${domains.version} · ${domains.count} · " + date("last_domain_update")
+                    domains.version > 0 -> "v${domains.version} · ${domains.count} · " +
+                        tr("نطاقات خبيثة وتصيّد منها ${domains.regionalCount} تحت امتدادات عربية",
+                            "malware and phishing domains, ${domains.regionalCount} under Arab-region suffixes") +
+                        publisherDate("domains", domains.sha256, domains.installedAt, 7)
                     DnsThreatFeed.configured -> tr("بانتظار أول تحديث", "Awaiting first update")
                     else -> tr("مصدر الناشر غير مهيّأ", "Publisher endpoint not configured")
                 },
-            tr("آخر تحقق ناجح من التحديثات", "Last successful update check") + ": " + date("last_update_check"),
+            tr("آخر تحقق ناجح من التحديثات", "Last successful update check") + ": " + date(store.getLong("last_update_check", 0)),
             tr("التحديث اليومي بإذن المستخدم", "Opt-in daily updates") + ": " + state(autoUpdateEnabled(context)),
-            tr("آخر فحص للجهاز", "Last device scan") + ": " + date("last_scan"),
+            tr("آخر فحص للجهاز", "Last device scan") + ": " + date(store.getLong("last_scan", 0)),
             tr("تطابقات / فحوص غير مكتملة", "Matches / incomplete checks") + ": ${store.getInt("matches", 0)} / ${store.getInt("incomplete", 0)}",
             tr("حماية DNS تعمل الآن", "DNS protection currently running") + ": " + state(KanafDnsVpnService.isRunning()),
             tr("مراقبة التثبيت مفعلة", "Install scanning enabled") + ": " + state(ProtectionControl.installWatchEnabled(context)),

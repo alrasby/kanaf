@@ -3,6 +3,7 @@ package com.kanaf.alrasby.engine
 import android.app.ActivityManager
 import android.content.Context
 import com.kanaf.alrasby.BuildConfig
+import java.io.DataInputStream
 import java.io.File
 
 /** Only called by the serial scanner worker. The APK contains original, unmodified Cisco CVDs. */
@@ -12,6 +13,23 @@ internal object OfficialClamDatabase {
     private val limit = 256L * 1024 * 1024
     val bundled = digests.size == names.size && digests.all(ProductionNativeRulePolicy::validHash)
     private var staged: File? = null
+
+    data class DatabaseInfo(val name: String, val version: Int, val signatures: Int, val builtAt: Long)
+
+    fun describe(context: Context): List<DatabaseInfo> = if (!bundled) emptyList() else
+        names.mapNotNull { name ->
+            runCatching {
+                val header = ByteArray(512)
+                DataInputStream(context.assets.open("official-clamav/$name")).use { it.readFully(header) }
+                val fields = header.toString(Charsets.US_ASCII).trim().split(':')
+                // The human-readable timestamp has colons; parse the fields following it from the end.
+                check(fields.first() == "ClamAV-VDB" && fields.size >= 9)
+                val epochSeconds = fields.last().toLong()
+                check(epochSeconds in 1..32_503_680_000L)
+                DatabaseInfo(name, fields[fields.size - 7].toInt(), fields[fields.size - 6].toInt(),
+                    epochSeconds * 1000)
+            }.getOrNull()
+        }
 
     fun prepare(context: Context): File {
         check(bundled)

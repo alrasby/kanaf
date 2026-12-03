@@ -214,6 +214,14 @@ android {
             signingConfig = signingConfigs.getByName("kanafPublisher")
         }
         if (ownerCandidate) {
+            create("playPreview") {
+                initWith(getByName("release"))
+                signingConfig = signingConfigs.getByName("debug")
+                applicationIdSuffix = ".preview"
+                versionNameSuffix = "-preview"
+                manifestPlaceholders["kanafAppLabel"] = "Kanaf Preview"
+                matchingFallbacks += "release"
+            }
             create("ownerCandidate") {
                 initWith(getByName("release"))
                 signingConfig = null
@@ -223,7 +231,7 @@ android {
             }
         }
     }
-    val distributionSources = listOf("release") + if (ownerCandidate) listOf("ownerCandidate") else emptyList()
+    val distributionSources = listOf("release") + if (ownerCandidate) listOf("ownerCandidate", "playPreview") else emptyList()
     if (playSecurityOnly) {
         (distributionSources + "debug").forEach { source ->
             sourceSets.getByName(source).manifest.srcFile("src/playStore/AndroidManifest.xml")
@@ -234,7 +242,9 @@ android {
         sourceSets.getByName(source).assets.srcDir("src/productionDiagnostics/assets")
     }
     if (ownerCandidate) {
-        sourceSets.getByName("ownerCandidate").assets.srcDir(requireNotNull(signatureAssets))
+        listOf("ownerCandidate", "playPreview").forEach { variant ->
+            sourceSets.getByName(variant).assets.srcDir(requireNotNull(signatureAssets))
+        }
     }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions {

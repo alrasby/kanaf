@@ -25,6 +25,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
+      KANAF_VERSION_CODE: '4'
       KANAF_PUBLISHER_HASH_FEED_URL: https://raw.githubusercontent.com/alrasby/kanaf/publisher-feeds/signatures.zip
       KANAF_PUBLISHER_DOMAIN_FEED_URL: https://raw.githubusercontent.com/alrasby/kanaf/publisher-feeds/domains.zip
     steps:
@@ -67,15 +68,20 @@ jobs:
             LC_ALL=C sigtool --info "$database" | awk '/^(Build time|Version|Signatures):/'
             LC_ALL=C sigtool --list-sigs="$database" | awk '/^Andr\./ { count++ } END { print "Andr. signature names: " count+0 }'
           done | tee "$GITHUB_WORKSPACE/CLAMAV-DATABASES.txt"
-      - name: Verify the publisher feeds and stage the initial hash database
+      - name: Verify and stage the initial publisher feeds
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           root=native-rebuild
           public_key="$root/rules/publisher/publisher-public.pem"
+          channel="$(gh api "repos/$GITHUB_REPOSITORY/commits/publisher-feeds" --jq .sha)"
+          [[ "$channel" =~ ^[0-9a-f]{40}$ ]]
+          snapshot="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$channel"
           feed="$RUNNER_TEMP/kanaf-signatures.zip"
           http_status="$(curl --fail --silent --show-error --proto '=https' --max-time 45 \
             --retry 2 --max-filesize 33570816 --output "$feed" --write-out '%{http_code}' \
-            "$KANAF_PUBLISHER_HASH_FEED_URL")"
+            "$snapshot/signatures.zip")"
           test "$http_status" = 200
           proof="$(python3 "$root/tools/signed_feed.py" verify --zip "$feed" --public-key "$public_key")"
           printf '%s\n' "$proof"
@@ -84,11 +90,25 @@ jobs:
           domain_feed="$RUNNER_TEMP/kanaf-domains.zip"
           domain_status="$(curl --fail --silent --show-error --proto '=https' --max-time 45 \
             --retry 2 --max-filesize 2113536 --output "$domain_feed" --write-out '%{http_code}' \
-            "$KANAF_PUBLISHER_DOMAIN_FEED_URL")"
+            "$snapshot/domains.zip")"
           test "$domain_status" = 200
-          python3 "$root/tools/signed_feed.py" verify --domains --zip "$domain_feed" --public-key "$public_key"
+          domain_proof="$(python3 "$root/tools/signed_feed.py" verify --domains --zip "$domain_feed" --public-key "$public_key")"
+          printf '%s\n' "$domain_proof"
           mkdir -p "$RUNNER_TEMP/kanaf-feed-assets"
           install -m 644 "$feed" "$RUNNER_TEMP/kanaf-feed-assets/production_signatures.zip"
+          install -m 644 "$domain_feed" "$RUNNER_TEMP/kanaf-feed-assets/production_domains.zip"
+          publication_date() {
+            local file="$1"
+            local published
+            published="$(gh api "repos/$GITHUB_REPOSITORY/commits?sha=$channel&path=$file&per_page=1" --jq '.[0].commit.committer.date')"
+            date -u -d "$published" +%s
+          }
+          hash_published="$(publication_date signatures.zip)"
+          domain_published="$(publication_date domains.zip)"
+          {
+            printf 'hash\t%s\t%s\n' "${proof##*sha256=}" "$hash_published"
+            printf 'domains\t%s\t%s\n' "${domain_proof##*sha256=}" "$domain_published"
+          } > "$RUNNER_TEMP/kanaf-feed-assets/publisher_feed_provenance.tsv"
           encoded_key="$(openssl pkey -pubin -in "$public_key" -outform DER | openssl base64 -A)"
           {
             printf 'ORG_GRADLE_PROJECT_kanafSignaturePublicKeyBase64=%s\n' "$encoded_key"
@@ -114,9 +134,9 @@ jobs:
           bash native-rebuild/tools/gradle_retry_429.sh -p native-rebuild --no-daemon -I "$init_script" \
             -PkanafOfficialClamAssets="$RUNNER_TEMP/clamav-assets" -PkanafArm64Runtime=true \
             -PkanafSignedUpdatesTest=true -PkanafSignatureAssets="$RUNNER_TEMP/kanaf-feed-assets" \
-            -PkanafOwnerCandidate=true -PkanafReleaseVersionCode=3 -PkanafPlayDnsSecurityOnly=true \
+            -PkanafOwnerCandidate=true -PkanafReleaseVersionCode="$KANAF_VERSION_CODE" -PkanafPlayDnsSecurityOnly=true \
             :app:assembleDebug :app:testDebugUnitTest :app:assembleDebugAndroidTest \
-            :app:assembleOwnerCandidate :app:bundleOwnerCandidate :app:verifyKanafPlayDnsPolicy
+            :app:assembleOwnerCandidate :app:assemblePlayPreview :app:bundleOwnerCandidate :app:verifyKanafPlayDnsPolicy
           apk="Kanaf-Full-ClamAV-${GITHUB_SHA:0:7}-arm64.apk"
           cp native-rebuild/app/build/outputs/apk/debug/app-debug.apk "$apk"
           tools="$ANDROID_HOME/build-tools/35.0.0"
@@ -150,7 +170,7 @@ jobs:
           cp native-rebuild/app/build/outputs/apk/ownerCandidate/app-ownerCandidate-unsigned.apk "$candidate"
           tools="$ANDROID_HOME/build-tools/35.0.0"
           "$tools/aapt2" dump badging "$candidate" > "$RUNNER_TEMP/kanaf-owner-badging.txt"
-          grep -E "^package: name='kanaf[.]nabdhserv[.]net' versionCode='3' versionName='[^']+-owner-test'" "$RUNNER_TEMP/kanaf-owner-badging.txt"
+          grep -E "^package: name='kanaf[.]nabdhserv[.]net' versionCode='$KANAF_VERSION_CODE' versionName='[^']+-owner-test'" "$RUNNER_TEMP/kanaf-owner-badging.txt"
           grep -F "application-label:'Kanaf Owner Test'" "$RUNNER_TEMP/kanaf-owner-badging.txt"
           if grep -Fxq application-debuggable "$RUNNER_TEMP/kanaf-owner-badging.txt"; then exit 1; fi
           ! "$tools/apksigner" verify "$candidate"
@@ -170,6 +190,28 @@ jobs:
           path: |
             Kanaf-Owner-Candidate-arm64-unsigned.apk
             OWNER-SHA256SUMS.txt
+      - name: Verify the installable Play preview APK
+        run: |
+          set -euo pipefail
+          mkdir -p play-preview
+          preview="play-preview/Kanaf-Preview-arm64.apk"
+          cp native-rebuild/app/build/outputs/apk/playPreview/app-playPreview.apk "$preview"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/aapt2" dump badging "$preview" > "$RUNNER_TEMP/kanaf-preview-badging.txt"
+          grep -E "^package: name='kanaf[.]nabdhserv[.]net[.]preview' versionCode='$KANAF_VERSION_CODE'" "$RUNNER_TEMP/kanaf-preview-badging.txt"
+          grep -Fx "sdkVersion:'26'" "$RUNNER_TEMP/kanaf-preview-badging.txt"
+          if grep -Fxq application-debuggable "$RUNNER_TEMP/kanaf-preview-badging.txt"; then exit 1; fi
+          "$tools/apksigner" verify "$preview"
+          "$tools/zipalign" -c -P 16 4 "$preview"
+          python3 native-rebuild/tools/audit_distribution_diagnostics.py "$preview"
+          unzip -p "$preview" assets/production_domains.zip | cmp - "$RUNNER_TEMP/kanaf-domains.zip"
+          (cd play-preview && sha256sum Kanaf-Preview-arm64.apk > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kanaf-play-preview-apk
+          if-no-files-found: error
+          compression-level: 0
+          path: play-preview/
       - name: Verify and stage the unsigned Play review bundle
         run: |
           set -euo pipefail
@@ -203,6 +245,7 @@ jobs:
           KANAF_TEST_APP_ID: kanaf.nabdhserv.net.beta.phishing
           KANAF_TEST_SIGNED_PUBLISHER_FEEDS: 'true'
           KANAF_TEST_OWNER_CANDIDATE: Kanaf-Owner-Candidate-arm64-unsigned.apk
+          KANAF_TEST_PREVIEW_APK: play-preview/Kanaf-Preview-arm64.apk
         with:
           api-level: 35
           target: google_apis

@@ -28,14 +28,15 @@ internal class DeviceScanSession(application: Application) : AndroidViewModel(ap
     )
 
     data class Interruption(
-        val attempted: Int, val phase: String, val build: String?, val exitReason: Int? = null
+        val attempted: Int, val phase: String, val build: String?, val exitReason: Int? = null,
+        val canResume: Boolean = true
     )
 
     private val checkpoint = application.getSharedPreferences("device_scan_checkpoint", 0)
     private val current = MutableStateFlow(State(interruption =
         checkpoint.getInt("attempted", -1).takeIf { it >= 0 }?.let {
             Interruption(it, checkpoint.getString("phase", "").orEmpty(),
-                checkpoint.getString("build", null))
+                checkpoint.getString("build", null), canResume = !checkpoint.getBoolean("targeted", false))
         }))
     val state = current.asStateFlow()
     private val cancellation = AtomicBoolean(false)
@@ -73,7 +74,8 @@ internal class DeviceScanSession(application: Application) : AndroidViewModel(ap
                 try {
                     checkpoint.edit().putInt("attempted", 0).putInt("pid", Process.myPid())
                         .putLong("started", System.currentTimeMillis()).putString("phase", "inventory")
-                        .putString("build", BuildConfig.KANAF_BUILD_REVISION).commit()
+                        .putString("build", BuildConfig.KANAF_BUILD_REVISION)
+                        .putBoolean("targeted", retryTargets != null).commit()
                     var lastSaved = 0
                     var phase = "inventory"
                     val report = AutomaticDeviceScan().run(getApplication(), includeSharedStorage,

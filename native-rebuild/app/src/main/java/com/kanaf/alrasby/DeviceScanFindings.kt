@@ -1,0 +1,46 @@
+package com.kanaf.alrasby
+
+import com.kanaf.alrasby.engine.AutomaticDeviceScan
+import com.kanaf.alrasby.engine.ThreatFamily
+
+private fun AutomaticDeviceScan.Finding.evidence(arabic: Boolean): String = when {
+    isSignature -> {
+        val names = engines.joinToString(" · ") {
+            when (it) {
+                "clamav" -> "ClamAV"
+                "yara-x" -> "YARA-X"
+                else -> "SHA-256"
+            }
+        }
+        val family = ThreatFamily.label(label, arabic)
+        if (arabic) "تطابق $family ($label) · $names" else "$family match ($label) · $names"
+    }
+    label == "Unsafe APK archive paths" ->
+        if (arabic) "مسارات غير آمنة داخل أرشيف APK" else "Unsafe paths inside the APK archive"
+    else -> if (arabic) "تغيّر محتوى الملف أثناء الفحص" else "File content changed during inspection"
+}
+
+private fun AutomaticDeviceScan.Finding.action(arabic: Boolean): String = when {
+    isSignature && ThreatFamily.classify(label) == ThreatFamily.Kind.TEST_SAMPLE ->
+        if (arabic) "عينة اختبار. لا يلزم اتخاذ إجراء." else "Test sample. No action is needed."
+    isSignature ->
+        if (arabic) "تجنب فتح الملف أو تشغيل التطبيق. تحقق من الناشر للحصول على نسخة موثوقة."
+        else "Avoid opening the file or running the app. Check the publisher for a trusted copy."
+    label == "Unsafe APK archive paths" ->
+        if (arabic) "تجنب تثبيت الحزمة أو فكّها واحصل على نسخة موثوقة."
+        else "Avoid installing or extracting the package and obtain a trusted copy."
+    else -> if (arabic) "أعد الفحص بعد انتهاء تعديل الملف." else "Rescan once the file has finished changing."
+}
+
+internal fun AutomaticDeviceScan.Finding.explanation(arabic: Boolean) =
+    "$source · ${evidence(arabic)}\n${action(arabic)}"
+
+/** Excludes file names, paths, installed package names, links, and file contents. */
+internal fun AutomaticDeviceScan.Report.detectionReport(arabic: Boolean): String = buildString {
+    appendLine(if (arabic) "كنف · مراجعة تنبيه محتمل" else "Kanaf · Detection review")
+    appendLine("${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · ${BuildConfig.KANAF_BUILD_REVISION}")
+    appendLine("ClamAV 1.4.6 · YARA-X 0.13.0")
+    appendLine(if (arabic) "تطابقات $matches · تحذيرات بنيوية $structuralWarnings · نتائج غير مكتملة $incomplete"
+        else "$matches matches · $structuralWarnings archive warnings · $incomplete incomplete inspections")
+    findings.map { it.evidence(arabic) }.distinct().take(6).forEach { appendLine(it) }
+}

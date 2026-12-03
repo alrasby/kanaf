@@ -24,9 +24,13 @@ class AutomaticDeviceScan {
     data class RetryTarget(val file: File, val display: String, val installed: Boolean, val isSplit: Boolean)
     private data class NativeCandidate(
         val file: File, val display: String, val installed: Boolean,
-        val hashVerdict: AntivirusEngine.Verdict, val issues: MutableSet<String>, val isSplit: Boolean
+        val hashVerdict: AntivirusEngine.Verdict, val issues: MutableSet<String>, val isSplit: Boolean,
+        val cacheKey: String?
     )
-    data class Finding(val source: String, val label: String, val isSignature: Boolean)
+    data class Finding(
+        val source: String, val label: String, val isSignature: Boolean,
+        val engines: List<String> = emptyList()
+    )
     data class Progress(
         val attempted: Int, val applications: Int, val phase: String,
         val appApks: Int = 0, val sharedFiles: Int = 0, val nativeAttempted: Int = 0
@@ -51,7 +55,8 @@ class AutomaticDeviceScan {
         val yaraCompleted: Int = 0,
         val stopReason: StopReason? = null,
         val retryTargets: List<RetryTarget> = emptyList(),
-        val targetedRetry: Boolean = false
+        val targetedRetry: Boolean = false,
+        val reusedChecks: Int = 0
     )
 
     companion object {
@@ -100,7 +105,6 @@ class AutomaticDeviceScan {
 
         progress(Progress(0, 0, "inventory"))
         val canReadShared = includeSharedStorage && sharedStorageGranted()
-        val allocation = NativeScanAllocation(limits.nativeChecks, canReadShared)
         val packageManager = context.packageManager
         val applications = runCatching {
             @Suppress("DEPRECATION")
@@ -112,6 +116,32 @@ class AutomaticDeviceScan {
         val packages = applications.orEmpty().sortedBy { it.packageName }
         progress(Progress(0, packages.size, "apps"))
         val signatures = SignatureRepository(context).loadScanSignatures()
+        val cache = signatures?.takeIf { retryTargets == null }?.let {
+            CompletedDeviceChecks(context, it).also { store -> runCatching { store.trim() } }
+        }
+        try {
+            return inspect(context, canReadShared, packages, applications != null, signatures, cache,
+                start, cancelled, ::stopped, progress, limits, retryTargets)
+        } finally {
+            runCatching { cache?.close() }
+        }
+    }
+
+    private fun inspect(
+        context: Context,
+        canReadShared: Boolean,
+        packages: List<android.content.pm.ApplicationInfo>,
+        inventoryAvailable: Boolean,
+        signatures: Map<String, String>?,
+        cache: CompletedDeviceChecks?,
+        start: Long,
+        cancelled: () -> Boolean,
+        stopped: () -> Boolean,
+        progress: (Progress) -> Unit,
+        limits: Limits,
+        retryTargets: List<RetryTarget>?
+    ): Report {
+        val allocation = NativeScanAllocation(limits.nativeChecks, canReadShared)
         val hashEngine = HashSignatureEngine(signatures,
             StreamScanner(maxBytes = limits.hashBytes,
                 maxDurationNanos = 25_000_000_000L,
@@ -119,6 +149,7 @@ class AutomaticDeviceScan {
         var apkAttempted = 0
         var sharedAttempted = 0
         var hashed = 0
+        var reusedChecks = 0
         var nativeChecked = 0
         var nativeInstalledAttempts = 0
         var nativeSharedAttempts = 0
@@ -133,7 +164,7 @@ class AutomaticDeviceScan {
         var matched = 0
         var testSamples = 0
         var incomplete = 0
-        var inventoryIssues = if (applications == null) 1 else 0
+        var inventoryIssues = if (inventoryAvailable) 0 else 1
         var structuralWarnings = 0
         var truncated = false
         val findings = ArrayList<Finding>(16)
@@ -168,7 +199,7 @@ class AutomaticDeviceScan {
                 if (candidate.installed) nativeInstalledAttempts++ else nativeSharedAttempts++
                 progress(Progress(apkAttempted + sharedAttempted, packages.size, "deep",
                     apkAttempted, sharedAttempted, nativeChecked))
-                recovery.scan(::stopped, observe = { report ->
+                recovery.scan(stopped, observe = { report ->
                     report.interruptedStage?.let(failureStages::add)
                 }) { allowOfficial, allowYara ->
                     NativeScannerBridge.scan(context, Uri.fromFile(file), allowOfficial, allowYara)
@@ -194,12 +225,17 @@ class AutomaticDeviceScan {
                     val match = consensus.detections.first().verdict
                         as AntivirusEngine.Verdict.Detected
                     if (findings.size < 20) findings.add(
-                        Finding(display, match.threatName, true))
+                        Finding(display, match.threatName, true, consensus.detections.map { it.engineId }))
                     // A confirmed detection may coexist with an unavailable engine.
                     // The report should still expose the incomplete coverage.
                     addIncomplete(consensus.incomplete)
                 }
-                is EngineConsensus.Decision.NoKnownMatch -> Unit
+                is EngineConsensus.Decision.NoKnownMatch -> {
+                    if (issues.isEmpty() && hashVerdict is AntivirusEngine.Verdict.NoKnownMatch &&
+                        hashVerdict.sameContent(clam) && hashVerdict.sameContent(yara)) {
+                        candidate.cacheKey?.let { key -> runCatching { cache?.record(key) } }
+                    }
+                }
                 is EngineConsensus.Decision.Inconclusive -> {
                     addIncomplete(consensus.incomplete)
                     if (consensus.reason != "scan-incomplete") issues.add(consensus.reason)
@@ -226,18 +262,28 @@ class AutomaticDeviceScan {
             // The SHA-256 adapter reads first; native JNI copies a second time.
             // A changed input invalidates an apparent detection rather than
             // silently treating two different versions as one malicious file.
-            val hashVerdict = hashEngine.scan({ file.inputStream() }, ::stopped)
+            val hashVerdict = hashEngine.scan({ file.inputStream() }, stopped)
             if (hashVerdict is AntivirusEngine.Verdict.NoKnownMatch ||
                 hashVerdict is AntivirusEngine.Verdict.Detected) {
                 hashed++ // Number of successfully computed SHA-256 hashes.
             }
-            if (apk && file.length() <= 32L * 1024 * 1024 && !stopped()) {
+            val structuralCheck = apk && file.length() <= 32L * 1024 * 1024
+            val key = (hashVerdict as? AntivirusEngine.Verdict.NoKnownMatch)?.let {
+                cache?.key(it.sha256, apk, isSplit, structuralCheck)
+            }
+            if (key != null && !stopped() && runCatching { cache?.contains(key) }.getOrNull() == true) {
+                reusedChecks++
+                return null
+            }
+            var structuralWarning = false
+            if (structuralCheck && !stopped()) {
                 when (val parsed = runCatching {
-                    file.inputStream().use { apkInspector.inspect(it, requireDex = !isSplit, ::stopped) }
+                    file.inputStream().use { apkInspector.inspect(it, requireDex = !isSplit, stopped) }
                 }.getOrNull()) {
                     is ApkStructureInspector.Result.Complete ->
                         if (parsed.summary.unsafePaths > 0) {
                             structuralWarnings++
+                            structuralWarning = true
                             if (findings.size < 20) findings.add(
                                 Finding(display, "Unsafe APK archive paths", false))
                         }
@@ -246,7 +292,7 @@ class AutomaticDeviceScan {
                     null -> issues.add("apk-structure-incomplete")
                 }
             }
-            val candidate = NativeCandidate(file, display, installedApp, hashVerdict, issues, isSplit)
+            val candidate = NativeCandidate(file, display, installedApp, hashVerdict, issues, isSplit, key.takeUnless { structuralWarning })
             val unavailable = when {
                 file.length() > NativeScannerBridge.inputLimit -> "copy-size-limit"
                 retryTargets != null && pending.size >= limits.nativeChecks -> "native-budget-limit"
@@ -430,7 +476,7 @@ class AutomaticDeviceScan {
             incompleteReasons.toMap(), testSamples, inventoryIssues, recovery.failures,
             recovery.mode == DeviceNativeScanRecovery.Mode.PAUSED, failureStages.toList(),
             recovery.yaraPaused, clamavCompleted, yaraCompleted, stopReason, retryable.toList(),
-            retryTargets != null
+            retryTargets != null, reusedChecks
         )
     }
 }

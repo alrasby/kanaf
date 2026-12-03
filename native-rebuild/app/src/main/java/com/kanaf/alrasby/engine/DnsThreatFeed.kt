@@ -16,7 +16,20 @@ internal object DnsThreatFeed {
     val configured get() = BuildConfig.KANAF_DOMAIN_FEED_URL.isNotBlank() &&
         BuildConfig.KANAF_SIGNATURE_PUBLIC_KEY_BASE64.isNotBlank()
 
-    data class Active(val version: Long, val count: Int, val policy: DnsDomainPolicy)
+    data class Active(
+        val version: Long, val count: Int, val policy: DnsDomainPolicy,
+        val installedAt: Long = 0, val regionalCount: Int = 0, val sha256: String? = null
+    )
+
+    private fun activeFeed(
+        context: Context, version: Long, domains: Set<String>, installedAt: Long, sha256: String
+    ): Active {
+        val suffixes = context.assets.open("regional_domain_suffixes.txt").bufferedReader().useLines {
+            it.toSet()
+        }
+        return Active(version, domains.size, DnsDomainPolicy.forBuild(domains), installedAt,
+            domains.count { it.substringAfterLast('.') in suffixes }, sha256)
+    }
     @Volatile private var active: Active? = null
 
     internal fun parseDomains(bytes: ByteArray): Set<String> {
@@ -33,9 +46,18 @@ internal object DnsThreatFeed {
 
     fun current(context: Context): Active = active ?: synchronized(lock) {
         active ?: runCatching {
-            val record = storage(context).openRead().use(VerifiedSignatureBundle::read)
-            val domains = parseDomains(record.bytes)
-            Active(record.version, domains.size, DnsDomainPolicy.forBuild(domains))
+            val file = storage(context)
+            if (configured && !file.baseFile.exists() && !File(file.baseFile.path + ".bak").exists()) {
+                runCatching {
+                    val parsed = context.assets.open("production_domains.zip").use {
+                        SignedFeedPackage.parse(it, maxPayloadBytes = MAX_BYTES)
+                    }
+                    val key = Base64.getDecoder().decode(BuildConfig.KANAF_SIGNATURE_PUBLIC_KEY_BASE64)
+                    install(context, parsed, key)
+                }
+            }
+            val record = file.openRead().use(VerifiedSignatureBundle::read)
+            activeFeed(context, record.version, parseDomains(record.bytes), file.baseFile.lastModified(), record.sha256)
         }.getOrDefault(Active(0, 0, DnsDomainPolicy.forBuild())).also { active = it }
     }
 
@@ -69,7 +91,7 @@ internal object DnsThreatFeed {
                 file.failWrite(out)
                 throw failure
             }
-            active = Active(manifest.version, hosts.size, DnsDomainPolicy.forBuild(hosts))
+            active = activeFeed(context, manifest.version, hosts, file.baseFile.lastModified(), manifest.sha256)
             ProtectionHealth.recordDomainUpdate(context)
             return manifest.version
         }
