@@ -4,6 +4,11 @@ on:
     branches: [rebuild/kanaf-native-v1]
     paths: ['.github/workflows/kanaf-clamav-arm64.yml']
   workflow_dispatch:
+    inputs:
+      library_only:
+        description: Build and verify the ARM64 libraries without packaging an APK
+        type: boolean
+        default: false
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
@@ -36,8 +41,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          git clone --depth 1 --branch clamav-1.4.6 https://github.com/Cisco-Talos/clamav.git clamav-upstream
+          git clone --depth 1 --branch clamav-1.4.7 https://github.com/Cisco-Talos/clamav.git clamav-upstream
           git -C clamav-upstream rev-parse HEAD | tee revision.txt
+          grep -Fx '664452aed0a0e53f1c5cd9cdda0f4f4b5714c292' revision.txt
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang"
           export CC_aarch64_linux_android="$CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER"
           # Build OpenSSL for the Android target; host OpenSSL is ABI-incompatible.
@@ -126,7 +132,7 @@ jobs:
           cmake --install jsonc-build
           test -s jsonc-android/include/json-c/json.h
           test -s jsonc-android/lib/libjson-c.a
-          # ClamAV 1.4.6 FindRust probes the HOST for native linker libraries
+          # ClamAV 1.4.7 FindRust probes the HOST for native linker libraries
           # even when cross-compiling. Probe the Android target instead.
           python3 - <<'PY'
           from pathlib import Path
@@ -223,6 +229,7 @@ jobs:
           if-no-files-found: warn
 
   package-android:
+    if: ${{ !inputs.library_only }}
     needs: clamav
     runs-on: ubuntu-24.04
     timeout-minutes: 35
