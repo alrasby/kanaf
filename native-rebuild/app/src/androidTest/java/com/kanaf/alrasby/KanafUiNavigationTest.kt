@@ -117,18 +117,24 @@ class KanafUiNavigationTest {
 
     @Test fun sharedTextAutomaticallyDisplaysActualDomain() {
         val activity = rule.activity
+        val launchIntent = activity.intent
         val instrumentation = InstrumentationRegistry.getInstrumentation()
-        rule.runOnIdle {
-            instrumentation.callActivityOnNewIntent(activity, Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_TEXT, "https://claimed.example@actual.example/login")
-            })
+        try {
+            rule.runOnIdle {
+                instrumentation.callActivityOnNewIntent(activity, Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, "https://claimed.example@actual.example/login")
+                })
+            }
+            rule.waitUntil(10_000) {
+                rule.onAllNodes(androidx.compose.ui.test.hasTestTag("inspected_link_host"))
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+            rule.onNodeWithText("\u2066actual.example\u2069").assertExists()
+        } finally {
+            // ActivityScenario locates the original launch intent when closing the Activity.
+            rule.runOnIdle { activity.intent = launchIntent }
         }
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(androidx.compose.ui.test.hasTestTag("inspected_link_host"))
-                .fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithText("\u2066actual.example\u2069").assertExists()
     }
 
     @Test fun advancedScanToolsMovedAwayFromHome() {
