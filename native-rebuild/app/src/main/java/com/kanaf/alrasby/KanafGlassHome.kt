@@ -1490,8 +1490,8 @@ fun KanafGlassHome(
                                         .onFailure { healthError = tr("تعذر تغيير الجدولة", "Could not change scheduling") }
                                 })
                         }
-                        Text(tr("تحديث قوائم البصمات والنطاقات المهيّأة عبر HTTPS والتحقق من توقيع الناشر.",
-                            "Updates configured hash and domain feeds over HTTPS with publisher signature verification."),
+                        Text(tr("يتحقق كنف من القوائم الموقّعة يوميًا عند توفر الاتصال، وفق جدولة أندرويد.",
+                            "Kanaf checks signed feeds daily when connected, subject to Android scheduling."),
                             color = secondary, style = supportingDescriptionStyle)
                         TextButton(onClick = {
                             panelScope.launch {

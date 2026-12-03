@@ -65,7 +65,7 @@ internal object DnsThreatFeed {
         check(configured)
         val parsed = SignedFeedHttp.download(BuildConfig.KANAF_DOMAIN_FEED_URL, MAX_BYTES)
         val key = Base64.getDecoder().decode(BuildConfig.KANAF_SIGNATURE_PUBLIC_KEY_BASE64)
-        return install(context, parsed, key)
+        return install(context, parsed, key).also { ProtectionHealth.checkedDomains(context) }
     }
 
     internal fun install(context: Context, parsed: SignedFeedPackage.Parsed, key: ByteArray): Long {

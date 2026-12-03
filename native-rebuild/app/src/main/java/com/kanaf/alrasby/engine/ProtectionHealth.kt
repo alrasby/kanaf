@@ -4,6 +4,7 @@ import android.content.Context
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
+import com.kanaf.alrasby.BuildConfig
 import androidx.work.*
 import java.util.concurrent.TimeUnit
 
@@ -20,15 +21,25 @@ object ProtectionHealth {
         prefs(context).edit().putLong("last_domain_update", System.currentTimeMillis()).apply()
     }
     fun signedUpdatesConfigured() = ThreatRuleUpdater().availability().configured || DnsThreatFeed.configured
-    fun autoUpdateEnabled(context: Context) = prefs(context).getBoolean("auto_update", false)
-    fun setAutoUpdate(context: Context, enabled: Boolean) {
-        check(!enabled || signedUpdatesConfigured())
-        check(prefs(context).edit().putBoolean("auto_update", enabled).commit())
-        if (enabled) WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-            "kanaf-signed-rule-updates", ExistingPeriodicWorkPolicy.UPDATE,
+    fun autoUpdateEnabled(context: Context) =
+        signedUpdatesConfigured() && prefs(context).getBoolean("auto_update", !BuildConfig.DEBUG)
+
+    fun scheduleAutoUpdates(context: Context) {
+        if (!autoUpdateEnabled(context)) return
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+            "kanaf-signed-rule-updates", ExistingPeriodicWorkPolicy.KEEP,
             PeriodicWorkRequestBuilder<SignedRuleUpdateWorker>(24, TimeUnit.HOURS)
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED)
                     .setRequiresBatteryNotLow(true).build()).build())
+    }
+
+    fun checkedDomains(context: Context) {
+        prefs(context).edit().putLong("last_domain_check", System.currentTimeMillis()).apply()
+    }
+    fun setAutoUpdate(context: Context, enabled: Boolean) {
+        check(!enabled || signedUpdatesConfigured())
+        check(prefs(context).edit().putBoolean("auto_update", enabled).commit())
+        if (enabled) scheduleAutoUpdates(context)
         else WorkManager.getInstance(context).cancelUniqueWork("kanaf-signed-rule-updates")
     }
     fun describe(context: Context, arabic: Boolean, includeDiagnostics: Boolean = false): String {
@@ -107,7 +118,9 @@ object ProtectionHealth {
                     else -> tr("مصدر الناشر غير مهيّأ", "Publisher endpoint not configured")
                 },
             tr("آخر تحقق ناجح من التحديثات", "Last successful update check") + ": " + date(store.getLong("last_update_check", 0)),
-            tr("التحديث اليومي بإذن المستخدم", "Opt-in daily updates") + ": " + state(autoUpdateEnabled(context)),
+            tr("آخر تحقق ناجح من قائمة النطاقات", "Last successful domain feed check") + ": " +
+                date(store.getLong("last_domain_check", 0)),
+            tr("التحديث اليومي التلقائي", "Automatic daily updates") + ": " + state(autoUpdateEnabled(context)),
             tr("آخر فحص للجهاز", "Last device scan") + ": " + date(store.getLong("last_scan", 0)),
             tr("تطابقات / فحوص غير مكتملة", "Matches / incomplete checks") + ": ${store.getInt("matches", 0)} / ${store.getInt("incomplete", 0)}",
             tr("حماية DNS تعمل الآن", "DNS protection currently running") + ": " + state(KanafDnsVpnService.isRunning()),

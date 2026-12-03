@@ -134,6 +134,11 @@ internal fun DeviceScanSession.Interruption.description(): KanafMessage {
         ApplicationExitInfo.REASON_CRASH_NATIVE -> KanafMessage("انهيار في الكود الأصلي للتطبيق", "Native app crash")
         ApplicationExitInfo.REASON_LOW_MEMORY -> KanafMessage("أوقف أندرويد التطبيق بسبب الذاكرة", "Android stopped the app due to memory pressure")
         ApplicationExitInfo.REASON_ANR -> KanafMessage("توقف التطبيق عن الاستجابة", "App stopped responding")
+        ApplicationExitInfo.REASON_USER_REQUESTED -> KanafMessage(
+            "أنهى أندرويد التطبيق استجابةً لإجراء من المستخدم",
+            "Android ended the app in response to a user action"
+        )
+        ApplicationExitInfo.REASON_PACKAGE_UPDATED -> KanafMessage("حُدّث التطبيق", "The app was updated")
         null -> KanafMessage("لم يبلّغ أندرويد عن السبب", "Android did not report a reason")
         else -> KanafMessage("رمز أندرويد $exitReason", "Android code $exitReason")
     }

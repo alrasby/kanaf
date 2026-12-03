@@ -8,6 +8,7 @@ import androidx.core.content.ContextCompat
 import com.kanaf.alrasby.engine.InstallWatchScheduler
 import com.kanaf.alrasby.engine.PackageChangeReceiver
 import com.kanaf.alrasby.engine.ProtectionControl
+import com.kanaf.alrasby.engine.ProtectionHealth
 
 class KanafApplication : Application() {
     override fun onCreate() {
@@ -22,6 +23,7 @@ class KanafApplication : Application() {
             addDataScheme("package")
         }
         ContextCompat.registerReceiver(this, PackageChangeReceiver(), filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        ProtectionHealth.scheduleAutoUpdates(this)
         if (ProtectionControl.installWatchEnabled(this)) InstallWatchScheduler.schedule(this)
     }
 }

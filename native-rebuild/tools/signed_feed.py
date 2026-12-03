@@ -100,11 +100,13 @@ def openssl(*args: str, payload: bytes) -> bytes:
     return p.stdout
 
 
-def create_feed(database: Path, key: Path, version: int, destination: Path, *, domains: bool = False) -> None:
+def create_feed(database: Path, key: Path, version: int, destination: Path, *,
+                domains: bool = False, passphrase_env: str | None = None) -> None:
     data = database.read_bytes()
     (check_domains if domains else check_database)(data)
     digest = hashlib.sha256(data).hexdigest()
-    sig = openssl("-sign", str(key), payload=signed_payload(version, digest, domains=domains))
+    passin = ["-passin", f"env:{passphrase_env}"] if passphrase_env else []
+    sig = openssl("-sign", str(key), *passin, payload=signed_payload(version, digest, domains=domains))
     metadata = f"{version}\n{digest}\n{base64.b64encode(sig).decode('ascii')}\n".encode("ascii")
     destination.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(destination, mode="w", compression=zipfile.ZIP_DEFLATED,
