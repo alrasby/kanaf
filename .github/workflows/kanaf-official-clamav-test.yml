@@ -199,7 +199,7 @@ jobs:
           tools="$ANDROID_HOME/build-tools/35.0.0"
           "$tools/aapt2" dump badging "$preview" > "$RUNNER_TEMP/kanaf-preview-badging.txt"
           grep -E "^package: name='kanaf[.]nabdhserv[.]net[.]preview' versionCode='$KANAF_VERSION_CODE'" "$RUNNER_TEMP/kanaf-preview-badging.txt"
-          grep -Fx "sdkVersion:'26'" "$RUNNER_TEMP/kanaf-preview-badging.txt"
+          grep -Ex "(minSdkVersion|sdkVersion):'26'" "$RUNNER_TEMP/kanaf-preview-badging.txt"
           if grep -Fxq application-debuggable "$RUNNER_TEMP/kanaf-preview-badging.txt"; then exit 1; fi
           "$tools/apksigner" verify "$preview"
           "$tools/zipalign" -c -P 16 4 "$preview"
