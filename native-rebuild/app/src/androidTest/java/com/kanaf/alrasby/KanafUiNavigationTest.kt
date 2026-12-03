@@ -98,8 +98,14 @@ class KanafUiNavigationTest {
             rule.onNodeWithTag("settings_button").performClick()
             rule.onNodeWithTag(if (arabic) "lang_ar" else "lang_en").performScrollTo().performClick()
             rule.onNodeWithTag("settings_button").performClick()
-            assertDescription(if (arabic) "افحص التطبيقات والملفات المتاحة بضغطة واحدة"
-                else "One-tap inspection of installed apps")
+            assertDescription(
+                if (BuildConfig.KANAF_PLAY_DNS_SECURITY_ONLY) {
+                    if (arabic) "افحص التطبيقات المثبّتة محليًا" else "Scan installed apps locally"
+                } else {
+                    if (arabic) "افحص التطبيقات والملفات المتاحة بضغطة واحدة"
+                    else "One-tap inspection of installed apps"
+                }
+            )
             rule.onNodeWithTag("nav_engines").performScrollTo().performClick()
             assertDescription(if (arabic) "اختبر ClamAV وYARA-X باستخدام عينة"
                 else "Run the native ClamAV and YARA-X engines")
@@ -113,7 +119,12 @@ class KanafUiNavigationTest {
         rule.onNodeWithTag("nav_scan").performClick()
         rule.onNodeWithTag("home_native_engines_test").assertExists()
         rule.onNodeWithTag("manual_file_scan").assertExists()
-        rule.onNodeWithTag("request_storage_scan_access").assertExists()
+        if (BuildConfig.KANAF_PLAY_DNS_SECURITY_ONLY) {
+            rule.onNodeWithTag("request_storage_scan_access").assertDoesNotExist()
+            rule.onNodeWithTag("manual_folder_scan").assertExists()
+        } else {
+            rule.onNodeWithTag("request_storage_scan_access").assertExists()
+        }
     }
 
     @Test fun hideAndShowLinksTabWithoutHidingScanOrSettings() {
