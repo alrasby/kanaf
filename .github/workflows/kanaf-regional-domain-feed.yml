@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  REGIONAL_TOOLS_SHA: be9119000ba8302495e6eef6225a24287752cf70
+  REGIONAL_TOOLS_SHA: 9b390c75c7e18158a6d41402bd782fc82445bf36
 
 jobs:
   discover:
