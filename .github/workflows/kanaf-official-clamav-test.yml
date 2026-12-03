@@ -225,7 +225,7 @@ jobs:
           set +x
           set -euo pipefail
           umask 077
-          if [[ -z "$SIGNING_KEYSTORE_BASE64" || -z "$SIGNING_KEYSTORE_PASSWORD" ]]; then
+          if [[ -z "${SIGNING_KEYSTORE_BASE64:-}" || -z "${SIGNING_KEYSTORE_PASSWORD:-}" ]]; then
             echo "::error::Signing credentials are missing from the kanaf-android-signing environment."
             exit 2
           fi
