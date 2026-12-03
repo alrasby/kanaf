@@ -202,7 +202,7 @@ class AutomaticDeviceScan {
                 recovery.scan(stopped, observe = { report ->
                     report.interruptedStage?.let(failureStages::add)
                 }) { allowOfficial, allowYara ->
-                    NativeScannerBridge.scan(context, Uri.fromFile(file), allowOfficial, allowYara)
+                    NativeScannerBridge.scan(context, Uri.fromFile(file), allowOfficial, allowYara, stopped)
                 }
             } else null
             val clam = native?.clamav

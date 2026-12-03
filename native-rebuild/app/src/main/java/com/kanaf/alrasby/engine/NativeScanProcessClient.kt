@@ -10,6 +10,7 @@ import android.content.ServiceConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.util.Log
 import android.os.Handler
 import android.os.IBinder
@@ -19,11 +20,13 @@ import android.os.Messenger
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Bounded synchronous IPC facade; MUST be invoked from Dispatchers.IO, never the UI thread. */
 internal object NativeScanProcessClient {
     fun execute(context: Context, mode: Int, uri: Uri?, allowOfficial: Boolean = true,
-                allowYara: Boolean = true, debugStopAtYara: Boolean = false): NativeScannerBridge.Report {
+                allowYara: Boolean = true, debugStopAtYara: Boolean = false,
+                cancelled: () -> Boolean = { false }): NativeScannerBridge.Report {
         if (Looper.myLooper() == Looper.getMainLooper()) {
             return NativeScanProtocol.unavailable("scanner-called-on-main-thread")
         }
@@ -36,7 +39,9 @@ internal object NativeScanProcessClient {
             mode != NativeScanProtocol.REQUEST_DEBUG_CRASH) {
             return NativeScanProtocol.unavailable("invalid-scan-request")
         }
+        if (cancelled()) return NativeScanProtocol.unavailable("scanner-interrupted")
         val started = System.currentTimeMillis()
+        val closed = AtomicBoolean(false)
         val done = CountDownLatch(1)
         val response = AtomicReference<NativeScannerBridge.Report>()
         val stage = AtomicReference<NativeScanProtocol.Stage>()
@@ -63,7 +68,7 @@ internal object NativeScanProcessClient {
             private var requestSent = false
 
             override fun onServiceConnected(name: ComponentName, binder: IBinder) {
-                if (requestSent || response.get() != null) return
+                if (requestSent || closed.get() || response.get() != null) return
                 requestSent = true
                 try {
                     val request = Message.obtain(null, mode)
@@ -102,7 +107,14 @@ internal object NativeScanProcessClient {
                 try {
                     val waitMs = if (mode == NativeScanProtocol.REQUEST_DEBUG_CRASH) 20_000L
                     else NativeScanProtocol.watchdogMs(mode, allowOfficial && OfficialClamDatabase.bundled) + 10_000L
-                    if (!done.await(waitMs, TimeUnit.MILLISECONDS)) {
+                    val deadline = SystemClock.elapsedRealtime() + waitMs
+                    while (!cancelled()) {
+                        val remaining = deadline - SystemClock.elapsedRealtime()
+                        if (remaining <= 0 || done.await(remaining.coerceAtMost(200L), TimeUnit.MILLISECONDS)) break
+                    }
+                    if (cancelled()) {
+                        NativeScanProtocol.unavailable("scanner-interrupted")
+                    } else if (done.count != 0L) {
                         NativeScanProtocol.unavailable("scanner-timeout").copy(interruptedStage = stage.get()?.name)
                     } else {
                         val report = response.get() ?: NativeScanProtocol.unavailable("scanner-missing-response")
@@ -123,6 +135,7 @@ internal object NativeScanProcessClient {
         } catch (_: Exception) {
             NativeScanProtocol.unavailable("scanner-process-unavailable")
         } finally {
+            closed.set(true)
             if (bound) try { app.unbindService(connection) } catch (_: Exception) {}
         }
     }

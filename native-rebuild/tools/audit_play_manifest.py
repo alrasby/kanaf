@@ -14,12 +14,31 @@ if root.get("package") != "kanaf.nabdhserv.net" or int(sdk.get(A + "targetSdkVer
     raise SystemExit("Unexpected Play application ID or target SDK")
 if int(sdk.get(A + "minSdkVersion", "0")) < 24:
     raise SystemExit("Play automatic protection requires minimum SDK 24 or higher")
-if permissions & {"android.permission.MANAGE_EXTERNAL_STORAGE", "android.permission.READ_EXTERNAL_STORAGE"}:
-    raise SystemExit("The Play variant must use scoped file selection")
-if permissions & {"com.android.vending.BILLING", "com.google.android.gms.permission.AD_ID"}:
-    raise SystemExit("The free Play build must not request billing or advertising identifiers")
-if not {"android.permission.QUERY_ALL_PACKAGES", "android.permission.FOREGROUND_SERVICE_SPECIAL_USE"} <= permissions:
-    raise SystemExit("Missing declared package inventory or VPN capability")
+expected_permissions = {
+    "android.permission.INTERNET", "android.permission.ACCESS_NETWORK_STATE",
+    "android.permission.POST_NOTIFICATIONS", "android.permission.QUERY_ALL_PACKAGES",
+    "android.permission.FOREGROUND_SERVICE", "android.permission.FOREGROUND_SERVICE_SPECIAL_USE",
+    "android.permission.WAKE_LOCK", "android.permission.RECEIVE_BOOT_COMPLETED",
+    root.get("package") + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
+}
+if permissions != expected_permissions:
+    raise SystemExit(f"Play permission audit failed: unexpected={sorted(permissions - expected_permissions)}, "
+                     f"missing={sorted(expected_permissions - permissions)}")
+expected_exports = {
+    "activity": {"com.kanaf.alrasby.MainActivity": None},
+    "service": {
+        "com.kanaf.alrasby.engine.KanafDnsVpnService": "android.permission.BIND_VPN_SERVICE",
+        "com.kanaf.alrasby.engine.KanafDnsTileService": "android.permission.BIND_QUICK_SETTINGS_TILE",
+        "androidx.work.impl.background.systemjob.SystemJobService": "android.permission.BIND_JOB_SERVICE",
+    },
+}
+for kind in ("activity", "activity-alias", "service", "receiver", "provider"):
+    for component in app.findall(kind):
+        if component.get(A + "exported") == "true":
+            name = component.get(A + "name")
+            allowed = expected_exports.get(kind, {})
+            if name not in allowed or component.get(A + "permission") != allowed[name]:
+                raise SystemExit(f"Unexpected exported {kind}: {name}")
 if (app.get(A + "debuggable") == "true" or app.get(A + "usesCleartextTraffic") != "false"
         or app.get(A + "allowBackup") != "false"):
     raise SystemExit("Unexpected Play build privacy or debugging settings")

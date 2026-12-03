@@ -30,7 +30,10 @@ internal object DnsSecureResolver {
     fun resolve(context: Context, provider: String, request: ByteArray): ByteArray? {
         if (request.size !in 17..MAX_RESPONSE) return null
         val endpoint = DnsProviderStore.endpoint(provider) ?: return null
+        val deadline = System.nanoTime() + 8_000_000_000L
+        fun expired() = Thread.currentThread().isInterrupted || System.nanoTime() >= deadline
         for (network in availableNetworks(context).take(3)) {
+            if (expired()) return null
             try {
                 val connection = network.openConnection(URL(endpoint)) as HttpsURLConnection
                 connection.connectTimeout = 3000
@@ -49,13 +52,16 @@ internal object DnsSecureResolver {
                     val out = ByteArrayOutputStream(512)
                     connection.inputStream.use { input ->
                         val buffer = ByteArray(1024)
-                        while (out.size() <= MAX_RESPONSE) {
+                        while (!expired()) {
                             val count = input.read(buffer)
                             if (count < 0) break
-                            if (count > MAX_RESPONSE - out.size()) break
+                            if (count <= 0 || count > MAX_RESPONSE - out.size()) {
+                                throw IOException("invalid-doh-response-length")
+                            }
                             out.write(buffer, 0, count)
                         }
                     }
+                    if (expired()) return null
                     val answer = out.toByteArray()
                     if (DnsPacketCodec.matchesResponse(request, answer)) return answer
                 } finally {

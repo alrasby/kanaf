@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 
 /** Owns scans across Activity recreation and keeps a local, file-name-free checkpoint. */
@@ -79,18 +80,20 @@ internal class DeviceScanSession(application: Application) : AndroidViewModel(ap
                         .putBoolean("targeted", retryTargets != null).commit()
                     var lastSaved = 0
                     var phase = "inventory"
-                    val report = AutomaticDeviceScan().run(getApplication(), includeSharedStorage,
-                        retryTargets = retryTargets,
-                        cancelled = cancellation::get, progress = { progress ->
-                            if (progress.phase != "done") lastProgress = progress
-                            current.value = State(active = true, progress = progress)
-                            if (progress.attempted - lastSaved >= 48 || progress.phase != phase) {
-                                checkpoint.edit().putInt("attempted", progress.attempted)
-                                    .putString("phase", progress.phase).commit()
-                                lastSaved = progress.attempted
-                                phase = progress.phase
-                            }
-                        })
+                    val report = runInterruptible {
+                        AutomaticDeviceScan().run(getApplication(), includeSharedStorage,
+                            retryTargets = retryTargets,
+                            cancelled = cancellation::get, progress = { progress ->
+                                if (progress.phase != "done") lastProgress = progress
+                                current.value = State(active = true, progress = progress)
+                                if (progress.attempted - lastSaved >= 48 || progress.phase != phase) {
+                                    checkpoint.edit().putInt("attempted", progress.attempted)
+                                        .putString("phase", progress.phase).commit()
+                                    lastSaved = progress.attempted
+                                    phase = progress.phase
+                                }
+                            })
+                    }
                     ProtectionHealth.recordScan(getApplication(), report.matches, report.incomplete)
                     if (report.stopReason != AutomaticDeviceScan.StopReason.TIME_LIMIT || retryTargets != null) {
                         checkpoint.edit().clear().commit()

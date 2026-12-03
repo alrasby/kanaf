@@ -105,6 +105,19 @@ class NativeScannerService : Service() {
 
     override fun onBind(intent: Intent?): IBinder = incoming.binder
 
+    override fun onUnbind(intent: Intent?): Boolean {
+        // No host remains to consume the result. JNI may ignore interruption.
+        // End only the scanner process so its native memory and file handles are released.
+        if (running.get()) Process.killProcess(Process.myPid())
+        return super.onUnbind(intent)
+    }
+
+    override fun onDestroy() {
+        if (running.get()) Process.killProcess(Process.myPid())
+        mainHandler.removeCallbacksAndMessages(null)
+        super.onDestroy()
+    }
+
     override fun onCreate() {
         super.onCreate()
         // A crashed worker may leave partial copies; clear only scanner-owned names.

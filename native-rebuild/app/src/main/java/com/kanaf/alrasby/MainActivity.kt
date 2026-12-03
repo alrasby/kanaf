@@ -74,6 +74,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.runInterruptible
 
 class MainActivity : ComponentActivity() {
     private var incomingSharedText by mutableStateOf<String?>(null)
@@ -84,7 +85,12 @@ class MainActivity : ComponentActivity() {
         @Suppress("DEPRECATION")
         val uri = from.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
             ?: from.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
-        uri?.takeIf { it.scheme == "content" }
+        uri?.takeIf {
+            it.scheme == "content" &&
+                from.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0 &&
+                checkUriPermission(it, android.os.Process.myPid(), android.os.Process.myUid(),
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        }
     }.getOrNull()
 
     private fun extractSharedText(from: Intent?): String? {
@@ -384,12 +390,14 @@ private fun KanafScreen(
                 "Scanning the permitted folder and auditing visible installed apps…"
             )
             scope.launch {
-                val attempted = withContext(Dispatchers.IO) {
+                val attempted = runInterruptible(Dispatchers.IO) {
                     runCatching {
-                        val files = ScopedDeviceScan().scan(activity, tree) {
-                            scopedScanCancellation.get() || scopedScanSession.get() != session
+                        val files = ScopedDeviceScan().scan(activity.applicationContext, tree) {
+                            Thread.currentThread().isInterrupted || scopedScanCancellation.get() || scopedScanSession.get() != session
                         }
-                        val apps = InstalledAppAudit().run(activity)
+                        if (Thread.currentThread().isInterrupted || scopedScanCancellation.get() ||
+                            scopedScanSession.get() != session) throw java.lang.InterruptedException()
+                        val apps = InstalledAppAudit().run(activity.applicationContext)
                         files to apps
                     }
                 }
@@ -784,12 +792,13 @@ private fun KanafScreen(
             hasScanReport = false
             status = KanafMessage("جارٍ الفحص...", "Scanning…")
             scope.launch {
-                val completed = withContext(Dispatchers.IO) {
+                val completed = runInterruptible(Dispatchers.IO) {
                     try {
                         // Background updates may have replaced the database
                         // since this screen was composed. Read fresh trusted rows.
-                        val activeSignatures = SignatureRepository(activity).loadScanSignatures()
-                        val mime = activity.contentResolver.getType(uri).orEmpty()
+                        val scanContext = activity.applicationContext
+                        val activeSignatures = SignatureRepository(scanContext).loadScanSignatures()
+                        val mime = scanContext.contentResolver.getType(uri).orEmpty()
                         val archive = mime == "application/zip" ||
                             mime == "application/x-zip-compressed" ||
                             mime == "application/vnd.android.package-archive"
@@ -797,7 +806,7 @@ private fun KanafScreen(
                             uri.lastPathSegment.orEmpty().endsWith(".apk", ignoreCase = true) ||
                             runCatching {
                                 val column = android.provider.OpenableColumns.DISPLAY_NAME
-                                activity.contentResolver.query(uri, arrayOf(column), null, null, null)?.use { cursor ->
+                                scanContext.contentResolver.query(uri, arrayOf(column), null, null, null)?.use { cursor ->
                                     val index = cursor.getColumnIndex(column)
                                     index >= 0 && cursor.moveToFirst() &&
                                         cursor.getString(index).orEmpty().endsWith(".apk", ignoreCase = true)
@@ -805,7 +814,7 @@ private fun KanafScreen(
                             }.getOrDefault(false)
                         var apkEvidence: ApkStructureInspector.Result? = null
                         val apkNote = if (apk) {
-                            activity.contentResolver.openInputStream(uri)?.use { stream ->
+                            scanContext.contentResolver.openInputStream(uri)?.use { stream ->
                                 when (val result = ApkStructureInspector().inspect(stream).also { apkEvidence = it }) {
                                     is ApkStructureInspector.Result.Complete ->
                                         KanafMessage(
@@ -820,7 +829,7 @@ private fun KanafScreen(
                         } else KanafMessage.EMPTY
                         var dexEvidence: DexHeaderInspector.Result? = null
                         val dexNote = if (apk) {
-                            activity.contentResolver.openInputStream(uri)?.use { stream ->
+                            scanContext.contentResolver.openInputStream(uri)?.use { stream ->
                                 when (val result = DexHeaderInspector().inspect(stream).also { dexEvidence = it }) {
                                     is DexHeaderInspector.Result.Complete ->
                                         KanafMessage("DEX: ${result.summary.dexFiles} ملف، رؤوس غير سليمة: ${result.summary.invalidHeaders}. تحليل بنية فقط.",
@@ -832,7 +841,7 @@ private fun KanafScreen(
                         } else KanafMessage.EMPTY
                         var zipEvidence: ZipInspector.Result? = null
                         val zipNote = if (archive || apk) {
-                            activity.contentResolver.openInputStream(uri)?.use { stream ->
+                            scanContext.contentResolver.openInputStream(uri)?.use { stream ->
                                 when (val inspected = ZipInspector().inspect(stream).also { zipEvidence = it }) {
                                     is ZipInspector.Result.Complete ->
                                         KanafMessage(
@@ -846,12 +855,12 @@ private fun KanafScreen(
                         } else KanafMessage.EMPTY
                         run {
                             val scanResult = HashSignatureEngine(activeSignatures).scan({
-                                activity.contentResolver.openInputStream(uri)
+                                scanContext.contentResolver.openInputStream(uri)
                             })
                             val native = com.kanaf.alrasby.engine.DeviceNativeScanRecovery(
                                 com.kanaf.alrasby.engine.OfficialClamDatabase.bundled
                             ).scan(stopped = { manualScanSession.get() != session }, observe = {}) { official, yara ->
-                                NativeScannerBridge.scan(activity, uri, official, yara)
+                                NativeScannerBridge.scan(scanContext, uri, official, yara) { manualScanSession.get() != session }
                             }
                             val nativeReports = listOf(
                                 EngineConsensus.Report("clamav", native.clamav),
@@ -869,7 +878,7 @@ private fun KanafScreen(
                                     is AntivirusEngine.Verdict.Incomplete -> null
                                 }
                                 hash?.let {
-                                    apkPreinstallMessage(ApkPreinstallReview.read(activity, uri, it) {
+                                    apkPreinstallMessage(ApkPreinstallReview.read(scanContext, uri, it) {
                                         manualScanSession.get() != session
                                     })
                                 } ?: KanafMessage.EMPTY
@@ -1304,7 +1313,9 @@ private fun KanafScreen(
                 otherTaskBusy = true
                 scope.launch {
                     val completed = withContext(Dispatchers.IO) {
-                        val testResult = NativeScannerBridge.selfTest(activity)
+                        val testResult = runInterruptible {
+                            NativeScannerBridge.selfTest(activity.applicationContext)
+                        }
                         fun label(name: String, verdict: AntivirusEngine.Verdict,
                                   arabic: Boolean): String =
                             if (arabic) when (verdict) {

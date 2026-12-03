@@ -115,6 +115,7 @@ class KanafDnsVpnService : VpnService() {
     )
     @Volatile private var providerAtStart = DnsProviderStore.defaultProvider
     private val counters = DnsSessionCounters()
+    private val upstreamBudget = DnsUpstreamBudget()
     private val switchGeneration = java.util.concurrent.atomic.AtomicLong()
 
     private fun closeTunnel() {
@@ -290,7 +291,7 @@ class KanafDnsVpnService : VpnService() {
             while (active) {
                 val count = input.read(buffer)
                 if (count < 0) break
-                if (count > 0) {
+                if (count in 1..1500) {
                     val packet = buffer.copyOf(count)
                     try {
                         threads.execute { handle(packet, output) }
@@ -324,8 +325,9 @@ class KanafDnsVpnService : VpnService() {
         }
     }
 
-    private fun forward(request: ByteArray): ByteArray? =
+    private fun forward(request: ByteArray): ByteArray? = if (active && upstreamBudget.acquire()) {
         DnsSecureResolver.resolve(this, providerAtStart, request)
+    } else null
 
     override fun onRevoke() { stopSelf() }
 
