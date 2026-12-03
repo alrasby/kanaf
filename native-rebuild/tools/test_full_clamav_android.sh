@@ -16,13 +16,14 @@ adb shell am instrument -w -r -e class "$tests" \
   "${test_app_id}.test/androidx.test.runner.AndroidJUnitRunner" | tee android-runtime.txt
 grep -Eq 'OK \(8 tests\)' android-runtime.txt
 ! grep -Eq 'FAILURES|INSTRUMENTATION_FAILED' android-runtime.txt
-adb shell am instrument -w -r -e class "$ipc#yaraStageDeathRetriesWithOfficialClamavAndContinuesClamavOnly,$ui#featureDescriptionsHaveCompactReadableTextInBothLanguages,$ui#sharedTextAutomaticallyDisplaysActualDomain,$ui#advancedScanToolsMovedAwayFromHome,$ui#footerAndAboutLiveOnlyInsideSettingsAndLanguageChangesImmediately,$apk_review#reviewReadsRealApkSignerAndComparesWithInstalledPackage" \
-  "${test_app_id}.test/androidx.test.runner.AndroidJUnitRunner" | tee -a android-runtime.txt
-grep -Eq 'OK \(6 tests\)' android-runtime.txt
-! grep -Eq 'FAILURES|INSTRUMENTATION_FAILED' android-runtime.txt
+# The synthetic feed fixture needs a fresh install before share inspection bootstraps the live list.
 adb shell am instrument -w -r -e class "$scan#targetedRetryChecksOnlyItsSelectedInstalledApk,com.kanaf.alrasby.SignedDomainFeedAndroidTest,com.kanaf.alrasby.CompletedDeviceChecksAndroidTest" \
   "${test_app_id}.test/androidx.test.runner.AndroidJUnitRunner" | tee -a android-runtime.txt
 grep -Eq 'OK \(3 tests\)' android-runtime.txt
+! grep -Eq 'FAILURES|INSTRUMENTATION_FAILED' android-runtime.txt
+adb shell am instrument -w -r -e class "$ipc#yaraStageDeathRetriesWithOfficialClamavAndContinuesClamavOnly,$ui#featureDescriptionsHaveCompactReadableTextInBothLanguages,$ui#sharedTextAutomaticallyDisplaysActualDomain,$ui#advancedScanToolsMovedAwayFromHome,$ui#footerAndAboutLiveOnlyInsideSettingsAndLanguageChangesImmediately,$apk_review#reviewReadsRealApkSignerAndComparesWithInstalledPackage" \
+  "${test_app_id}.test/androidx.test.runner.AndroidJUnitRunner" | tee -a android-runtime.txt
+grep -Eq 'OK \(6 tests\)' android-runtime.txt
 ! grep -Eq 'FAILURES|INSTRUMENTATION_FAILED' android-runtime.txt
 
 if [[ "${KANAF_TEST_SIGNED_PUBLISHER_FEEDS:-}" == "true" ]]; then
