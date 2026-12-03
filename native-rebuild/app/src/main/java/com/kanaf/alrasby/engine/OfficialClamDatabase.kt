@@ -37,10 +37,11 @@ internal object OfficialClamDatabase {
         val memory = ActivityManager.MemoryInfo()
         val manager = context.getSystemService(ActivityManager::class.java)
         manager.getMemoryInfo(memory)
-        // Cisco recommends 3 GiB RAM. Keep the established mobile engine available on smaller devices.
+        // CI sampled about 1.05 GiB PSS for the scanner under official rules.
+        // Leave headroom for the UI, the input, and the operating system at initialization.
         check(!manager.isLowRamDevice && !memory.lowMemory &&
             memory.totalMem >= 3L * 1024 * 1024 * 1024 &&
-            memory.availMem >= 1200L * 1024 * 1024) {
+            memory.availMem >= 1536L * 1024 * 1024) {
             "clamav-official-device-memory"
         }
         val root = File(context.noBackupFilesDir, "official-clamav")
