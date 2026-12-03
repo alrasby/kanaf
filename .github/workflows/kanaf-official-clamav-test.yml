@@ -11,6 +11,10 @@ on:
         description: Sign the verified owner-test APK with the permanent certificate
         type: boolean
         default: false
+      sign_play_bundle:
+        description: Sign the verified Play review AAB with the Play upload key
+        type: boolean
+        default: false
 
 permissions:
   actions: read
@@ -272,3 +276,41 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           path: signed/
+
+
+  sign-play-bundle:
+    name: Sign the Play review bundle with the upload key
+    needs: apk
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      inputs.sign_play_bundle &&
+      github.repository == 'alrasby/kanaf' &&
+      github.ref == 'refs/heads/fix/official-clamav-android-stability'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: kanaf-play-signing
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/download-artifact@v4
+        with:
+          name: kanaf-play-review-aab
+          path: unsigned-play
+      - name: Sign and verify against the Play upload certificate fingerprint
+        env:
+          PLAY_UPLOAD_KEYSTORE_BASE64: ${{ secrets.KANAF_PLAY_UPLOAD_KEYSTORE_BASE64 }}
+          PLAY_UPLOAD_PASSWORD: ${{ secrets.KANAF_PLAY_UPLOAD_PASSWORD }}
+          PLAY_UPLOAD_CERT_SHA256: ${{ vars.KANAF_PLAY_UPLOAD_CERT_SHA256 }}
+        run: |
+          bash native-rebuild/tools/sign_play_review_bundle.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kanaf-play-upload-signed-aab
+          if-no-files-found: error
+          compression-level: 0
+          path: signed-play/

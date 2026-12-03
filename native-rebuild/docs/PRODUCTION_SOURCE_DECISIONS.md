@@ -146,6 +146,35 @@ job uses the existing key, verifies the APK against the committed public
 certificate, and uploads only the signed candidate and its checksum. App
 release approval and Google Play enrollment are separate steps.
 
+## Play upload signing from GitHub on Windows
+
+Run the following in Git Bash. The publisher workstation needs OpenSSL, which
+is already present in the Git Bash setup used for the feed key.
+
+```bash
+bash native-rebuild/tools/create_play_upload_key.sh
+```
+
+Keep the encrypted upload PKCS12 and its password. In repository Settings,
+create the environment `kanaf-play-signing` and restrict deployments to
+`fix/official-clamav-android-stability`. Use required reviewers if available.
+
+- Environment secret `KANAF_PLAY_UPLOAD_KEYSTORE_BASE64` contains the Base64
+  of `$HOME/kanaf-play-upload/kanaf-play-upload.p12`. Copy directly to the
+  clipboard with `base64 -w 0 "$HOME/kanaf-play-upload/kanaf-play-upload.p12" | clip.exe`.
+- Environment secret `KANAF_PLAY_UPLOAD_PASSWORD` contains the upload password.
+- Environment variable `KANAF_PLAY_UPLOAD_CERT_SHA256` contains the public
+  fingerprint from `$HOME/kanaf-play-upload/kanaf-play-upload.sha256`.
+
+Use the manual `sign_play_bundle` option in the Kanaf Android workflow.
+After CI succeeds, the signing job checks the AAB digest and verifies the
+resulting upload certificate. GitHub provides Java for the signing job.
+Register the public upload certificate where Play Console requests it. Keep
+the permanent Android app-signing key separate and use Play App Signing
+enrollment for the certificate that signs Play-delivered APKs. This workflow
+produces a signed review AAB. Publication remains subject to release QA and
+Play review.
+
 ## 6. Final gates that cannot be self-certified
 
 - No source rule admission until licensing, false positives, compat,
