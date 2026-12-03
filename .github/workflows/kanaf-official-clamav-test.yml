@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       sign_owner_candidate:
-        description: Sign the verified owner-test APK with the permanent certificate
+        description: Sign the verified owner candidate APK with the permanent certificate
         type: boolean
         default: false
       sign_play_bundle:
@@ -25,7 +25,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
-      KANAF_VERSION_CODE: '5'
+      KANAF_VERSION_CODE: '6'
       KANAF_PUBLISHER_HASH_FEED_URL: https://raw.githubusercontent.com/alrasby/kanaf/publisher-feeds/signatures.zip
       KANAF_PUBLISHER_DOMAIN_FEED_URL: https://raw.githubusercontent.com/alrasby/kanaf/publisher-feeds/domains.zip
     steps:
@@ -170,8 +170,8 @@ jobs:
           cp native-rebuild/app/build/outputs/apk/ownerCandidate/app-ownerCandidate-unsigned.apk "$candidate"
           tools="$ANDROID_HOME/build-tools/35.0.0"
           "$tools/aapt2" dump badging "$candidate" > "$RUNNER_TEMP/kanaf-owner-badging.txt"
-          grep -E "^package: name='kanaf[.]nabdhserv[.]net' versionCode='$KANAF_VERSION_CODE' versionName='[^']+-owner-test'" "$RUNNER_TEMP/kanaf-owner-badging.txt"
-          grep -F "application-label:'Kanaf Owner Test'" "$RUNNER_TEMP/kanaf-owner-badging.txt"
+          grep -E "^package: name='kanaf[.]nabdhserv[.]net' versionCode='$KANAF_VERSION_CODE' versionName='1[.]0'" "$RUNNER_TEMP/kanaf-owner-badging.txt"
+          grep -F "application-label:'Kanaf'" "$RUNNER_TEMP/kanaf-owner-badging.txt"
           if grep -Fxq application-debuggable "$RUNNER_TEMP/kanaf-owner-badging.txt"; then exit 1; fi
           ! "$tools/apksigner" verify "$candidate"
           "$tools/zipalign" -c -P 16 4 "$candidate"

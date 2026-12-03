@@ -34,7 +34,14 @@ object ProtectionHealth {
     }
 
     fun checkedDomains(context: Context) {
-        prefs(context).edit().putLong("last_domain_check", System.currentTimeMillis()).apply()
+        val now = System.currentTimeMillis()
+        prefs(context).edit().putLong("last_domain_check", now)
+            .putLong("last_domain_attempt", now).remove("last_domain_error").apply()
+    }
+
+    internal fun domainUpdateFailed(context: Context, rejected: Boolean) {
+        prefs(context).edit().putLong("last_domain_attempt", System.currentTimeMillis())
+            .putString("last_domain_error", if (rejected) "rejected" else "unavailable").apply()
     }
     fun setAutoUpdate(context: Context, enabled: Boolean) {
         check(!enabled || signedUpdatesConfigured())
@@ -82,6 +89,13 @@ object ProtectionHealth {
         }
         val repo = runCatching { SignatureRepository(context).status() }.getOrNull()
         val domains = DnsThreatFeed.current(context)
+        val domainCheckFailure = when (store.getString("last_domain_error", null)) {
+            "rejected" -> tr("رُفض التحديث. تُستخدم آخر قائمة معتمدة عند توفرها.",
+                "The update was rejected. The last verified list is used when available.")
+            "unavailable" -> tr("تعذّر جلب التحديث. تُستخدم آخر قائمة معتمدة عند توفرها.",
+                "The update could not be fetched. The last verified list is used when available.")
+            else -> null
+        }
         val notifications = Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         val diagnostics = if (includeDiagnostics) "\n" + listOf(
             "Signed feed SHA-256: " + (repo?.sha256 ?: "unavailable"),
@@ -119,7 +133,8 @@ object ProtectionHealth {
                 },
             tr("آخر تحقق ناجح من التحديثات", "Last successful update check") + ": " + date(store.getLong("last_update_check", 0)),
             tr("آخر تحقق ناجح من قائمة النطاقات", "Last successful domain feed check") + ": " +
-                date(store.getLong("last_domain_check", 0)),
+                date(store.getLong("last_domain_check", 0)) +
+                (domainCheckFailure?.let { "\n⚠ $it · " + date(store.getLong("last_domain_attempt", 0)) } ?: ""),
             tr("التحديث اليومي التلقائي", "Automatic daily updates") + ": " + state(autoUpdateEnabled(context)),
             tr("آخر فحص للجهاز", "Last device scan") + ": " + date(store.getLong("last_scan", 0)),
             tr("تطابقات / فحوص غير مكتملة", "Matches / incomplete checks") + ": ${store.getInt("matches", 0)} / ${store.getInt("incomplete", 0)}",

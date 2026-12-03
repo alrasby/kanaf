@@ -116,7 +116,7 @@ class AutomaticDeviceScan {
         val packages = applications.orEmpty().sortedBy { it.packageName }
         progress(Progress(0, packages.size, "apps"))
         val signatures = SignatureRepository(context).loadScanSignatures()
-        val cache = signatures?.takeIf { retryTargets == null }?.let {
+        val cache = signatures?.let {
             CompletedDeviceChecks(context, it).also { store -> runCatching { store.trim() } }
         }
         try {
@@ -271,7 +271,7 @@ class AutomaticDeviceScan {
             val key = (hashVerdict as? AntivirusEngine.Verdict.NoKnownMatch)?.let {
                 cache?.key(it.sha256, apk, isSplit, structuralCheck)
             }
-            if (key != null && !stopped() && runCatching { cache?.contains(key) }.getOrNull() == true) {
+            if (retryTargets == null && key != null && !stopped() && runCatching { cache?.contains(key) }.getOrNull() == true) {
                 reusedChecks++
                 return null
             }
@@ -327,6 +327,14 @@ class AutomaticDeviceScan {
             }
             if (candidate == null) countIssues(issues, RetryTarget(file, display, installedApp, isSplit))
             else pending.add(candidate)
+            if (retryTargets == null && !canReadShared && nativeChecked == 0 &&
+                pending.size == 4 && !stopped()) {
+                pending.forEach { item ->
+                    complete(item)
+                    countIssues(item.issues, RetryTarget(item.file, item.display, item.installed, item.isSplit))
+                }
+                pending.clear()
+            }
         }
 
         if (retryTargets != null) {

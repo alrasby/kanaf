@@ -70,6 +70,7 @@ internal class DeviceScanSession(application: Application) : AndroidViewModel(ap
         cancellation.set(false)
         current.value = State(active = true, progress = AutomaticDeviceScan.Progress(0, 0, "inventory"))
         viewModelScope.launch {
+            var lastProgress = AutomaticDeviceScan.Progress(0, 0, "inventory")
             val result = withContext(Dispatchers.IO) {
                 try {
                     checkpoint.edit().putInt("attempted", 0).putInt("pid", Process.myPid())
@@ -81,6 +82,7 @@ internal class DeviceScanSession(application: Application) : AndroidViewModel(ap
                     val report = AutomaticDeviceScan().run(getApplication(), includeSharedStorage,
                         retryTargets = retryTargets,
                         cancelled = cancellation::get, progress = { progress ->
+                            if (progress.phase != "done") lastProgress = progress
                             current.value = State(active = true, progress = progress)
                             if (progress.attempted - lastSaved >= 48 || progress.phase != phase) {
                                 checkpoint.edit().putInt("attempted", progress.attempted)
@@ -90,16 +92,25 @@ internal class DeviceScanSession(application: Application) : AndroidViewModel(ap
                             }
                         })
                     ProtectionHealth.recordScan(getApplication(), report.matches, report.incomplete)
-                    checkpoint.edit().clear().commit()
+                    if (report.stopReason != AutomaticDeviceScan.StopReason.TIME_LIMIT || retryTargets != null) {
+                        checkpoint.edit().clear().commit()
+                    } else {
+                        checkpoint.edit().putInt("attempted", lastProgress.attempted)
+                            .putString("phase", lastProgress.phase).commit()
+                    }
                     Result.success(report)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
-                    checkpoint.edit().clear().commit()
+                    checkpoint.edit().putInt("attempted", lastProgress.attempted)
+                        .putString("phase", lastProgress.phase).commit()
                     Result.failure(failure)
                 }
             }
-            current.value = State(result = result)
+            val interrupted = result.isFailure && retryTargets == null
+            current.value = State(result = result, interruption = if (interrupted) {
+                Interruption(lastProgress.attempted, lastProgress.phase, BuildConfig.KANAF_BUILD_REVISION)
+            } else null)
         }
     }
 

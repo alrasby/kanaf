@@ -44,3 +44,17 @@ internal fun AutomaticDeviceScan.Report.detectionReport(arabic: Boolean): String
         else "$matches matches · $structuralWarnings archive warnings · $incomplete incomplete inspections")
     findings.map { it.evidence(arabic) }.distinct().take(6).forEach { appendLine(it) }
 }
+
+internal fun AutomaticDeviceScan.Report.summary(arabic: Boolean): String = buildString {
+    val attempted = appApksAttempted + sharedFilesAttempted
+    val completed = (attempted - incomplete).coerceAtLeast(0)
+    appendLine(if (arabic) "فحص مكتمل: $completed من $attempted ملفًا · فحص غير مكتمل: $incomplete"
+        else "Completed: $completed of $attempted files · Incomplete: $incomplete")
+    append(if (arabic) "تطابقات تهديد: $matches · تحذيرات بنيوية: $structuralWarnings"
+        else "Threat matches: $matches · Archive warnings: $structuralWarnings")
+    if (truncated || inventoryIssues > 0) {
+        appendLine()
+        append(if (arabic) "بقيت عناصر خارج نطاق هذه المحاولة."
+            else "Some items were outside the coverage of this attempt.")
+    }
+}

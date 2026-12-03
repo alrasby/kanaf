@@ -59,6 +59,7 @@ import com.kanaf.alrasby.engine.SafeRedirectInspector
 import androidx.compose.ui.platform.LocalContext
 
 private const val SCAN_TOOLS_PAGE = 10
+private const val DIAGNOSTICS_PAGE = 11
 private val Teal = Color(0xFF146C70)
 private val Aqua = Color(0xFF3DDFB0)
 private val Night = Color(0xFF0A1729)
@@ -72,6 +73,7 @@ fun KanafGlassHome(
     busy: Boolean,
     sharedText: String?,
     sharedFileRequest: Long? = null,
+    sharedTextRequest: Long? = null,
     uiLanguage: KanafLanguage,
     hiddenSections: Set<String>,
     onLanguageChange: (KanafLanguage) -> Unit,
@@ -112,6 +114,8 @@ fun KanafGlassHome(
     onTestEngines: () -> Unit,
     onPickFile: () -> Unit,
     deviceScanStatus: String,
+    deviceScanSummary: String,
+    deviceScanFindings: List<String>,
     onDeviceScan: () -> Unit,
     canResumeDeviceScan: Boolean,
     onShareDetectionReport: (() -> Unit)?,
@@ -162,7 +166,7 @@ fun KanafGlassHome(
     var dnsLogError by remember { mutableStateOf("") }
     var page by remember { mutableIntStateOf(if (sharedText.isNullOrBlank()) 0 else 1) }
     // Android Back returns to the main screen instead of exiting from a subpage.
-    BackHandler(enabled = page != 0) { page = 0 }
+    BackHandler(enabled = page != 0) { page = if (page == DIAGNOSTICS_PAGE) 5 else 0 }
     var linkInput by remember { mutableStateOf(sharedText.orEmpty()) }
     var linkReport by remember { mutableStateOf<LinkInspector.Report?>(null) }
     var confirmVaultSave by remember { mutableStateOf(false) }
@@ -178,11 +182,20 @@ fun KanafGlassHome(
     LaunchedEffect(sharedFileRequest) {
         if (sharedFileRequest != null) page = SCAN_TOOLS_PAGE
     }
-    LaunchedEffect(sharedText) {
+    suspend fun inspectLinks(input: String): LinkInspector.Report = withContext(Dispatchers.IO) {
+        val feed = com.kanaf.alrasby.engine.DnsThreatFeed.current(appContext)
+        LinkInspector.inspectText(input, feed.policy::matchesThreat)
+    }
+    var linkRequest by remember { mutableIntStateOf(0) }
+    LaunchedEffect(sharedText, sharedTextRequest) {
         if (!sharedText.isNullOrBlank()) {
             linkInput = sharedText
             linkReport = null
             page = 1
+            linkRequest++
+            val request = linkRequest
+            val result = inspectLinks(sharedText)
+            if (request == linkRequest && linkInput == sharedText) linkReport = result
         }
     }
     var headerHeight by remember { mutableIntStateOf(0) }
@@ -477,9 +490,15 @@ fun KanafGlassHome(
                             Text(tr("نتيجة الفحص", "Scan result"),
                                 color = ink, fontWeight = FontWeight.Bold,
                                 style = MaterialTheme.typography.titleMedium)
-                            Text(deviceScanStatus, color = secondary,
-                                maxLines = if (detailsOpen) Int.MAX_VALUE else 5,
-                                style = MaterialTheme.typography.bodySmall)
+                            if (deviceScanSummary.isNotBlank()) {
+                                Text(deviceScanSummary, color = ink, style = MaterialTheme.typography.bodyMedium)
+                                deviceScanFindings.take(if (detailsOpen) 0 else 3).forEach { finding ->
+                                    Text(finding, color = secondary, style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                            if (detailsOpen || deviceScanSummary.isBlank()) {
+                                Text(deviceScanStatus, color = secondary, style = MaterialTheme.typography.bodySmall)
+                            }
                             TextButton(onClick = { detailsOpen = !detailsOpen },
                                 modifier = Modifier.fillMaxWidth()
                                     .testTag("scan_report_details")) {
@@ -871,6 +890,7 @@ fun KanafGlassHome(
                         OutlinedTextField(
                             value = linkInput,
                             onValueChange = {
+                                linkRequest++
                                 linkInput = it.take(LinkInspector.MAX_TEXT_CHARS + 1)
                                 linkReport = null
                             },
@@ -882,12 +902,10 @@ fun KanafGlassHome(
                         Button(
                             onClick = {
                                 val input = linkInput
+                                val request = ++linkRequest
                                 panelScope.launch {
-                                    val result = withContext(Dispatchers.IO) {
-                                        val feed = com.kanaf.alrasby.engine.DnsThreatFeed.current(appContext)
-                                        LinkInspector.inspectText(input, feed.policy::matchesThreat)
-                                    }
-                                    if (input == linkInput) linkReport = result
+                                    val result = inspectLinks(input)
+                                    if (request == linkRequest && input == linkInput) linkReport = result
                                 }
                             },
                             enabled = linkInput.isNotBlank(),
@@ -920,9 +938,17 @@ fun KanafGlassHome(
                         }
                         report.items.forEachIndexed { index, item ->
                             GlassPanel(card, stroke) {
-                                Text(item.host ?: tr("مضيف غير قابل للتحليل", "Unparseable host"),
+                                Text(tr("النطاق الفعلي", "Actual domain"), color = secondary,
+                                    style = MaterialTheme.typography.bodySmall)
+                                Text(item.host?.let { "\u2066$it\u2069" }
+                                    ?: tr("مضيف غير قابل للتحليل", "Unparseable host"),
                                     color = ink, style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold)
+                                    fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("inspected_link_host"))
+                                if (LinkInspector.Signal.SIGNED_THREAT_DOMAIN in item.signals) {
+                                    Text(tr("نطاق مدرج في قائمة التهديدات الموقّعة. تجنب فتحه أو إدخال بياناتك.",
+                                        "This domain is on the signed threat list. Avoid opening it or entering your details."),
+                                        color = MaterialTheme.colorScheme.error)
+                                }
                                 Text(item.url.take(240) + if (item.url.length > 240) "…" else "",
                                     color = secondary, style = MaterialTheme.typography.bodySmall)
                                 item.host?.takeIf(LinkDomainReputation::supports)?.let { host ->
@@ -1107,29 +1133,6 @@ fun KanafGlassHome(
                             style = MaterialTheme.typography.bodySmall)
                     }
                     GlassPanel(card, stroke) {
-                        Text(tr("اختبار تشغيل المحركين", "Engine self-test"), color = ink,
-                            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        Spacer(Modifier.height(8.dp))
-                        Text(tr(
-                            "اختبر ClamAV وYARA-X باستخدام عينة التشخيص الآمنة المدمجة، دون اختيار ملف أو الاتصال بالإنترنت.",
-                            "Run the native ClamAV and YARA-X engines on the built-in harmless diagnostic sample, entirely offline."
-                        ), color = secondary, style = descriptionStyle)
-                        Spacer(Modifier.height(12.dp))
-                        Button(
-                            onClick = onTestEngines, enabled = !busy,
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                            shape = RoundedCornerShape(16.dp)
-                        ) {
-                            Text(if (busy) tr("جارٍ الاختبار…", "Testing…")
-                                else tr("اختبار المحركين الآن", "Test both engines"))
-                        }
-                        if (selfTestStatus.isNotBlank()) {
-                            Spacer(Modifier.height(12.dp))
-                            Text(selfTestStatus, color = secondary,
-                                style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
-                    GlassPanel(card, stroke) {
                         Text(tr("نطاق فحص الملفات", "File scanning coverage"), color = ink,
                             style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         val officialIncluded = com.kanaf.alrasby.engine.OfficialClamDatabase.bundled
@@ -1165,7 +1168,37 @@ fun KanafGlassHome(
                         }
                     }
                 }
+                if (page == DIAGNOSTICS_PAGE) {
+                    GlassPanel(card, stroke) {
+                        Text(tr("اختبار تشغيل المحركين", "Engine self-test"), color = ink,
+                            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.height(8.dp))
+                        Text(tr(
+                            "اختبر ClamAV وYARA-X باستخدام عينة التشخيص الآمنة المدمجة، دون اختيار ملف أو الاتصال بالإنترنت.",
+                            "Run the native ClamAV and YARA-X engines on the built-in harmless diagnostic sample, entirely offline."
+                        ), color = secondary, style = descriptionStyle)
+                        Spacer(Modifier.height(12.dp))
+                        Button(
+                            onClick = onTestEngines, enabled = !busy,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            shape = RoundedCornerShape(16.dp)
+                        ) {
+                            Text(if (busy) tr("جارٍ الاختبار…", "Testing…")
+                                else tr("اختبار المحركين الآن", "Test both engines"))
+                        }
+                        if (selfTestStatus.isNotBlank()) {
+                            Spacer(Modifier.height(12.dp))
+                            Text(selfTestStatus, color = secondary,
+                                style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
                 if (page == 5) {
+                    GlassPanel(card, stroke) {
+                        TextButton(onClick = { page = DIAGNOSTICS_PAGE }, modifier = Modifier.testTag("open_engine_diagnostics")) {
+                            Text(tr("تشخيص محركات الفحص", "Scanner diagnostics"))
+                        }
+                    }
                     if (aiModelStatus.isNotBlank()) GlassPanel(card, stroke) {
                         Text(tr("Kanaf AI — تحليل محلي", "Kanaf AI — on-device analysis"),
                             color = ink, style = MaterialTheme.typography.titleLarge,

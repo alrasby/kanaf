@@ -89,8 +89,9 @@ class MainActivity : ComponentActivity() {
 
     private fun extractSharedText(from: Intent?): String? {
         if (from?.action != Intent.ACTION_SEND || from.type != "text/plain") return null
-        return from.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
-            ?.take(LinkInspector.MAX_TEXT_CHARS + 1)
+        return runCatching {
+            from.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.take(LinkInspector.MAX_TEXT_CHARS + 1)
+        }.getOrNull()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -280,8 +281,7 @@ private fun KanafScreen(
                     val evidenceAr = scan.findings.joinToString("\n") { it.explanation(true) }
                     val evidenceEn = scan.findings.joinToString("\n") { it.explanation(false) }
                     KanafMessage(
-                        (if (evidenceAr.isNotEmpty()) evidenceAr.lineSequence().first() + "\n" else "") +
-                            (if (scan.targetedRetry) "نتيجة إعادة فحص العناصر المحددة.\n" else "") +
+                        (if (scan.targetedRetry) "نتيجة إعادة فحص العناصر المحددة.\n" else "") +
                             "انتهت المحاولة: تطبيقات=" + scan.installedApps +
                             "، ملفات APK=" + scan.appApksAttempted +
                             "، ملفات مشتركة=" + scan.sharedFilesAttempted +
@@ -307,8 +307,7 @@ private fun KanafScreen(
                                 com.kanaf.alrasby.engine.ScanEvidenceText.reason(it.key, true) + " × " + it.value
                             } + "\n" + evidenceAr.take(2200) +
                             "\nبصمات أندرويد من ESET وقواعد محتوى Linux/ELF من ESET وReversingLabs. تكرار البصمة في المحركات مصدر واحد. عدم التطابق لا يثبت السلامة. لم يُحذف أي ملف.",
-                        (if (evidenceEn.isNotEmpty()) evidenceEn.lineSequence().first() + "\n" else "") +
-                            (if (scan.targetedRetry) "Targeted rescan results.\n" else "") +
+                        (if (scan.targetedRetry) "Targeted rescan results.\n" else "") +
                             "Attempted: installed apps=" + scan.installedApps +
                             ", APK files=" + scan.appApksAttempted +
                             ", shared files=" + scan.sharedFilesAttempted +
@@ -697,7 +696,7 @@ private fun KanafScreen(
         mutableStateOf(runCatching { SignatureRepository(activity).load() }.getOrNull())
     }
     val mlModel = remember { VerifiedLinearThreatModel.load(activity) as? VerifiedLinearThreatModel }
-    val urlRiskModel = remember { KanafUrlAi.load(activity) }
+    val urlRiskModel = remember { if (BuildConfig.DEBUG) KanafUrlAi.load(activity) else null }
     val apkAiStatus = mlModel?.let { model ->
         KanafMessage(
             "نموذج APK موقّع محمّل: " + model.modelVersion,
@@ -1100,6 +1099,7 @@ private fun KanafScreen(
     KanafGlassHome(
         busy = busy,
         sharedText = sharedText,
+        sharedTextRequest = if (sharedText != null) shareRequest else null,
         sharedFileRequest = if (sharedFile != null) shareRequest else null,
         uiLanguage = uiLanguage,
         hiddenSections = hiddenSections,
@@ -1345,6 +1345,9 @@ private fun KanafScreen(
         status = status.displayed(uiLanguage),
         onPickFile = { picker.launch(arrayOf("*/*")) },
         deviceScanStatus = deviceScanStatus.displayed(uiLanguage),
+        deviceScanSummary = deviceScanState.result?.getOrNull()?.summary(arabic).orEmpty(),
+        deviceScanFindings = deviceScanState.result?.getOrNull()?.findings.orEmpty()
+            .map { it.explanation(arabic) },
         onDeviceScan = {
             if (BuildConfig.KANAF_PLAY_DNS_SECURITY_ONLY) {
                 if (playConsent.getBoolean("app_inventory", false)) startAutomaticDeviceScan()
@@ -1365,7 +1368,10 @@ private fun KanafScreen(
             ?.takeIf { it.isNotEmpty() }?.let { targets ->
                 { if (!busy) deviceScan.start(sharedStorageAccess, targets) }
             },
-        canResumeDeviceScan = deviceScanState.interruption?.canResume == true,
+        canResumeDeviceScan = deviceScanState.interruption?.canResume == true ||
+            deviceScanState.result?.getOrNull()?.let {
+                !it.targetedRetry && it.stopReason == AutomaticDeviceScan.StopReason.TIME_LIMIT
+            } == true,
         onShareDetectionReport = deviceScanState.result?.getOrNull()?.takeIf { it.findings.isNotEmpty() }
             ?.let { scan -> {
                 val report = scan.detectionReport(arabic)

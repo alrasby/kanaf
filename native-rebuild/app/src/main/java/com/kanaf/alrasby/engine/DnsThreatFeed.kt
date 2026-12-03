@@ -63,9 +63,21 @@ internal object DnsThreatFeed {
 
     fun update(context: Context): Long {
         check(configured)
-        val parsed = SignedFeedHttp.download(BuildConfig.KANAF_DOMAIN_FEED_URL, MAX_BYTES)
-        val key = Base64.getDecoder().decode(BuildConfig.KANAF_SIGNATURE_PUBLIC_KEY_BASE64)
-        return install(context, parsed, key).also { ProtectionHealth.checkedDomains(context) }
+        val parsed = try {
+            SignedFeedHttp.download(BuildConfig.KANAF_DOMAIN_FEED_URL, MAX_BYTES)
+        } catch (failure: Exception) {
+            ProtectionHealth.domainUpdateFailed(context, rejected = false)
+            throw failure
+        }
+        val version = try {
+            val key = Base64.getDecoder().decode(BuildConfig.KANAF_SIGNATURE_PUBLIC_KEY_BASE64)
+            install(context, parsed, key)
+        } catch (failure: Exception) {
+            ProtectionHealth.domainUpdateFailed(context, rejected = true)
+            throw failure
+        }
+        ProtectionHealth.checkedDomains(context)
+        return version
     }
 
     internal fun install(context: Context, parsed: SignedFeedPackage.Parsed, key: ByteArray): Long {

@@ -11,6 +11,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.sp
 import androidx.test.platform.app.InstrumentationRegistry
 import android.os.Build
+import android.content.Intent
 import org.junit.After
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
@@ -106,11 +107,28 @@ class KanafUiNavigationTest {
                     else "One-tap inspection of installed apps"
                 }
             )
-            rule.onNodeWithTag("nav_engines").performScrollTo().performClick()
+            rule.onNodeWithTag("settings_button").performClick()
+            rule.onNodeWithTag("open_engine_diagnostics").performScrollTo().performClick()
             assertDescription(if (arabic) "اختبر ClamAV وYARA-X باستخدام عينة"
                 else "Run the native ClamAV and YARA-X engines")
             rule.onNodeWithTag("settings_button").performClick()
         }
+    }
+
+    @Test fun sharedTextAutomaticallyDisplaysActualDomain() {
+        rule.runOnIdle {
+            rule.activity.startActivity(Intent(Intent.ACTION_SEND).apply {
+                setClass(rule.activity, MainActivity::class.java)
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, "https://claimed.example@actual.example/login")
+                addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            })
+        }
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(androidx.compose.ui.test.hasTestTag("inspected_link_host"))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText("\u2066actual.example\u2069").assertExists()
     }
 
     @Test fun advancedScanToolsMovedAwayFromHome() {

@@ -43,7 +43,12 @@ internal class DeviceNativeScanRecovery(officialAvailable: Boolean) {
             return report
         }
         val yaraWasPaused = yaraPaused
+        val previousMode = mode
         val first = attempt()
-        return if (!yaraWasPaused && yaraPaused && !stopped()) attempt() else first
+        val retryWithoutOfficial = previousMode == Mode.FULL && mode == Mode.LOCAL &&
+            first.interruptedStage == NativeScanProtocol.Stage.CLAMAV_OFFICIAL.name
+        return if ((!yaraWasPaused && yaraPaused || retryWithoutOfficial) && !stopped()) {
+            attempt()
+        } else first
     }
 }

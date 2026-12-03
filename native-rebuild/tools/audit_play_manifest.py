@@ -16,6 +16,8 @@ if int(sdk.get(A + "minSdkVersion", "0")) < 24:
     raise SystemExit("Play automatic protection requires minimum SDK 24 or higher")
 if permissions & {"android.permission.MANAGE_EXTERNAL_STORAGE", "android.permission.READ_EXTERNAL_STORAGE"}:
     raise SystemExit("The Play variant must use scoped file selection")
+if permissions & {"com.android.vending.BILLING", "com.google.android.gms.permission.AD_ID"}:
+    raise SystemExit("The free Play build must not request billing or advertising identifiers")
 if not {"android.permission.QUERY_ALL_PACKAGES", "android.permission.FOREGROUND_SERVICE_SPECIAL_USE"} <= permissions:
     raise SystemExit("Missing declared package inventory or VPN capability")
 if (app.get(A + "debuggable") == "true" or app.get(A + "usesCleartextTraffic") != "false"

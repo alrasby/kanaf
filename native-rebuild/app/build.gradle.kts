@@ -225,8 +225,7 @@ android {
             create("ownerCandidate") {
                 initWith(getByName("release"))
                 signingConfig = null
-                versionNameSuffix = "-owner-test"
-                manifestPlaceholders["kanafAppLabel"] = "Kanaf Owner Test"
+                manifestPlaceholders["kanafAppLabel"] = "Kanaf"
                 matchingFallbacks += "release"
             }
         }
