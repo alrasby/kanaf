@@ -16,7 +16,7 @@ adb_kanaf() {
     adb "$@"
   fi
 }
-package_name="kanaf.nabdhser.net"
+package_name="kanaf.nabdhserv.net"
 adb_kanaf wait-for-device
 if ! adb_kanaf shell pm list packages "$package_name" |
     grep -Fx "package:$package_name" >/dev/null; then

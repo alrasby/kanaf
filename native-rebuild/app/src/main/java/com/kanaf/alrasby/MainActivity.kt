@@ -225,7 +225,7 @@ private fun KanafScreen(
     var scanAccessStatus by remember { mutableStateOf(KanafMessage.EMPTY) }
     var updateRulesStatus by remember { mutableStateOf(KanafMessage.EMPTY) }
     var sharedStorageAccess by remember {
-        mutableStateOf(if (Build.VERSION.SDK_INT >= 30)
+        mutableStateOf(!BuildConfig.KANAF_PLAY_DNS_SECURITY_ONLY && if (Build.VERSION.SDK_INT >= 30)
             Environment.isExternalStorageManager()
         else activity.checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) ==
             PackageManager.PERMISSION_GRANTED)
@@ -240,6 +240,8 @@ private fun KanafScreen(
     val scanHistoryArabic = remember { mutableStateListOf<String>() }
     val scanHistoryEnglish = remember { mutableStateListOf<String>() }
     var askFilesBeforeScan by rememberSaveable { mutableStateOf(false) }
+    var showAppInventoryDisclosure by rememberSaveable { mutableStateOf(false) }
+    val playConsent = remember { activity.getSharedPreferences("play_scan_consent", 0) }
     var scanOnFilesPermissionReturn by remember { mutableStateOf(false) }
     fun startAutomaticDeviceScan() {
         if (!busy && !deviceScan.state.value.active) deviceScan.start(sharedStorageAccess)
@@ -1044,7 +1046,29 @@ private fun KanafScreen(
     LaunchedEffect(sharedFile, shareRequest) {
         sharedFile?.let { scanSelectedFile(it) }
     }
-    if (askFilesBeforeScan) {
+    if (showAppInventoryDisclosure) {
+        AlertDialog(
+            onDismissRequest = { showAppInventoryDisclosure = false },
+            title = { Text(localized("فحص التطبيقات المثبّتة", "Scan installed apps")) },
+            text = { Text(localized(
+                "يقرأ كنف قائمة التطبيقات المثبّتة وحزم APK المتاحة لفحصها على جهازك. تبقى قائمة التطبيقات وملفاتها على الجهاز. يمكنك اختيار ملفاتك للفحص بشكل منفصل.",
+                "Kanaf reads the installed-app list and accessible APKs to check them on this device. The app list and APKs stay on your device. You can select files to scan separately."
+            ), style = MaterialTheme.typography.kanafDescription) },
+            confirmButton = {
+                TextButton(onClick = {
+                    playConsent.edit().putBoolean("app_inventory", true).apply()
+                    showAppInventoryDisclosure = false
+                    startAutomaticDeviceScan()
+                }) { Text(localized("السماح وبدء الفحص", "Allow and start scan")) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAppInventoryDisclosure = false }) {
+                    Text(localized("إلغاء", "Cancel"))
+                }
+            }
+        )
+    }
+    if (!BuildConfig.KANAF_PLAY_DNS_SECURITY_ONLY && askFilesBeforeScan) {
         AlertDialog(
             onDismissRequest = { askFilesBeforeScan = false },
             title = { Text(localized("فحص الملفات", "Scan shared files")) },
@@ -1328,12 +1352,17 @@ private fun KanafScreen(
         onPickFile = { picker.launch(arrayOf("*/*")) },
         deviceScanStatus = deviceScanStatus.displayed(uiLanguage),
         onDeviceScan = {
-            sharedStorageAccess = if (Build.VERSION.SDK_INT >= 30)
-                Environment.isExternalStorageManager()
-            else activity.checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) ==
-                PackageManager.PERMISSION_GRANTED
-            if (sharedStorageAccess) startAutomaticDeviceScan()
-            else askFilesBeforeScan = true
+            if (BuildConfig.KANAF_PLAY_DNS_SECURITY_ONLY) {
+                if (playConsent.getBoolean("app_inventory", false)) startAutomaticDeviceScan()
+                else showAppInventoryDisclosure = true
+            } else {
+                sharedStorageAccess = if (Build.VERSION.SDK_INT >= 30)
+                    Environment.isExternalStorageManager()
+                else activity.checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) ==
+                    PackageManager.PERMISSION_GRANTED
+                if (sharedStorageAccess) startAutomaticDeviceScan()
+                else askFilesBeforeScan = true
+            }
         },
         onScanChosenFolder = { if (!busy) deviceScanPicker.launch(null) },
         fileScanSummary = localized(manualScanSummary.ar, manualScanSummary.en),
@@ -1347,7 +1376,9 @@ private fun KanafScreen(
         sharedStorageAccess = sharedStorageAccess,
         scanAccessStatus = scanAccessStatus.displayed(uiLanguage),
         onRequestSharedStorage = {
-            if (Build.VERSION.SDK_INT >= 30) {
+            if (BuildConfig.KANAF_PLAY_DNS_SECURITY_ONLY) {
+                deviceScanPicker.launch(null)
+            } else if (Build.VERSION.SDK_INT >= 30) {
                 val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
                     Uri.parse("package:" + activity.packageName))
                 runCatching { sharedAccessLauncher.launch(intent) }

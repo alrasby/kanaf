@@ -10,7 +10,7 @@ ipc=com.kanaf.alrasby.NativeScannerProcessIntegrationTest
 scan=com.kanaf.alrasby.AutomaticDeviceScanAndroidTest
 ui=com.kanaf.alrasby.KanafUiNavigationTest
 apk_review=com.kanaf.alrasby.RealApkPipelineAndroidTest
-test_app_id="${KANAF_TEST_APP_ID:-kanaf.nabdhser.net.fulltest}"
+test_app_id="${KANAF_TEST_APP_ID:-kanaf.nabdhserv.net.fulltest}"
 tests="$engine#bothActualArm64EnginesPassEicarSelfTestThroughWorkerIpc,$engine#officialClamAvCompletesSeventyMiBAndYaraReportsItsOwnLimit,$engine#officialClamAvScansCompressedEntriesInApkShapedArchive,$engine#realYaraContentRuleRunsOnHarmlessControlAndRejectsNearMiss,$ipc#workerDeathFailsClosedAndNextScanRecovers,$scan#activeDeviceScanKeepsItsOwnerAfterActivityRecreation,$scan#interruptionReportRestoresLastPhaseCounterAndOriginalBuild,$scan#appOnlyScanIsBoundedAndHonestAboutUnavailableNativeChecks"
 adb shell am instrument -w -r -e class "$tests" \
   "${test_app_id}.test/androidx.test.runner.AndroidJUnitRunner" | tee android-runtime.txt
@@ -49,10 +49,10 @@ if [[ -n "${KANAF_TEST_OWNER_CANDIDATE:-}" ]]; then
     --ks "$test_keystore" --ks-key-alias emulator-test \
     --ks-pass pass:android --key-pass pass:android --out "$signed_candidate" "$KANAF_TEST_OWNER_CANDIDATE"
   adb install "$signed_candidate"
-  launch="$(adb shell am start -W -n kanaf.nabdhser.net/com.kanaf.alrasby.MainActivity | tr -d '\r')"
+  launch="$(adb shell am start -W -n kanaf.nabdhserv.net/com.kanaf.alrasby.MainActivity | tr -d '\r')"
   printf '%s\n' "$launch" | tee -a android-runtime.txt
   grep -Fxq 'Status: ok' <<< "$launch"
   sleep 2
-  adb shell pidof kanaf.nabdhser.net >/dev/null
+  adb shell pidof kanaf.nabdhserv.net >/dev/null
   printf '%s\n' 'Non-debug owner candidate installed and launched on Android.' | tee -a android-runtime.txt
 fi

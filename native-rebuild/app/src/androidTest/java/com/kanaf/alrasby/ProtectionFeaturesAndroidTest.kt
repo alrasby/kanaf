@@ -57,7 +57,8 @@ class ProtectionFeaturesAndroidTest {
         assertTrue(snapshot.certificates.isNotEmpty())
         assertTrue(snapshot.permissions.contains("android.permission.INTERNET"))
         val privacy = PrivacyAudit.load(context, context.packageName)
-        assertTrue(privacy.any { it.name == "android.permission.MANAGE_EXTERNAL_STORAGE" })
+        assertEquals(!BuildConfig.KANAF_PLAY_DNS_SECURITY_ONLY,
+            privacy.any { it.name == "android.permission.MANAGE_EXTERNAL_STORAGE" })
         val change = PackageBaseline.compare(snapshot, snapshot, false)
         assertFalse(change.unverifiedSignerChange)
         assertTrue(change.addedPermissions.isEmpty())

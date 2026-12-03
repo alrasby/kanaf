@@ -368,8 +368,12 @@ fun KanafGlassHome(
                             modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center
                         )
                         Text(tr(
-                            "افحص التطبيقات والملفات المتاحة بضغطة واحدة. لا اختيار ملفات ولا حذف تلقائي.",
-                            "One-tap inspection of installed apps and accessible files. No picker or automatic deletion."
+                            if (BuildConfig.KANAF_PLAY_DNS_SECURITY_ONLY)
+                                "افحص التطبيقات المثبّتة محليًا. اختر ملفاتك من قسم الفحص."
+                            else "افحص التطبيقات والملفات المتاحة بضغطة واحدة. لا اختيار ملفات ولا حذف تلقائي.",
+                            if (BuildConfig.KANAF_PLAY_DNS_SECURITY_ONLY)
+                                "Scan installed apps locally. Select files separately from Scan."
+                            else "One-tap inspection of installed apps and accessible files. No picker or automatic deletion."
                         ), color = secondary, style = descriptionStyle,
                             textAlign = TextAlign.Center)
                         Spacer(Modifier.height(14.dp))
@@ -401,7 +405,10 @@ fun KanafGlassHome(
                             }
                         }
                         Text(
-                            if (sharedStorageAccess)
+                            if (BuildConfig.KANAF_PLAY_DNS_SECURITY_ONLY)
+                                tr("لفحص الملفات، اختر ملفًا أو مجلدًا من قسم الفحص.",
+                                    "To scan files, select a file or folder in Scan.")
+                            else if (sharedStorageAccess)
                                 tr("إذن الملفات المشتركة متاح", "Shared-files permission available")
                             else tr("فحص التطبيقات متاح؛ إذن الملفات يوسّع نطاق الفحص.",
                                 "App scanning is available; files permission expands coverage."),
@@ -796,16 +803,20 @@ fun KanafGlassHome(
                         Text(tr("خيارات الفحص والأذونات", "Scan options & permissions"),
                             color = ink, style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold)
-                        Text(tr(
-                            "فحص التطبيقات يبدأ من الرئيسية دون اختيار أي ملف. إذن الملفات المشتركة مطلوب مرة واحدة فقط لتوسيع النطاق؛ ولا يتيح قراءة بيانات التطبيقات الخاصة.",
-                            "Installed-app scanning starts from Home without a file picker. One-time shared-files permission expands coverage but cannot access private app data."
+                        Text(if (BuildConfig.KANAF_PLAY_DNS_SECURITY_ONLY) tr(
+                            "يفحص كنف التطبيقات من الرئيسية. لفحص ملفاتك، اختر ملفًا أو مجلدًا أدناه.",
+                            "Kanaf scans apps from Home. To scan your files, select a file or folder below."
+                        ) else tr(
+                            "فحص التطبيقات يبدأ من الرئيسية دون اختيار أي ملف. إذن الملفات المشتركة يوسّع النطاق؛ ولا يتيح قراءة بيانات التطبيقات الخاصة.",
+                            "Installed-app scanning starts from Home without a file picker. Shared-files permission expands coverage but cannot access private app data."
                         ), color = secondary, style = supportingDescriptionStyle)
-                        OutlinedButton(onClick = onRequestSharedStorage,
-                            modifier = Modifier.fillMaxWidth()
-                                .testTag("request_storage_scan_access")) {
-                            Text(if (sharedStorageAccess)
-                                tr("إدارة إذن الملفات المشتركة", "Manage shared-files permission")
-                                else tr("السماح بفحص الملفات المشتركة", "Allow shared-files access"))
+                        if (!BuildConfig.KANAF_PLAY_DNS_SECURITY_ONLY) {
+                            OutlinedButton(onClick = onRequestSharedStorage,
+                                modifier = Modifier.fillMaxWidth().testTag("request_storage_scan_access")) {
+                                Text(if (sharedStorageAccess)
+                                    tr("إدارة إذن الملفات المشتركة", "Manage shared-files permission")
+                                    else tr("السماح بفحص الملفات المشتركة", "Allow shared-files access"))
+                            }
                         }
                         if (scanAccessStatus.isNotBlank()) {
                             Text(scanAccessStatus, color = secondary,
@@ -1254,7 +1265,10 @@ fun KanafGlassHome(
                         Text(tr("أذونات ونطاق الحماية", "Permissions & protection scope"),
                             color = ink, style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold)
-                        Text(tr(
+                        Text(if (BuildConfig.KANAF_PLAY_DNS_SECURITY_ONLY) tr(
+                            "يفحص كنف حزم التطبيقات بطلبك ويقرأ الملفات والمجلدات التي تختارها في أندرويد. تبقى بيانات التطبيقات الأخرى محمية.",
+                            "Kanaf scans installed APKs on request and reads the files and folders you select in Android. Other apps' private data stays protected."
+                        ) else tr(
                             "يفحص كنف حزم التطبيقات بطلب المستخدم دون اختيار ملف، ويمكنه فحص الملفات المشتركة بعد إذن أندرويد. لا يستطيع قراءة بيانات التطبيقات الخاصة أو ملفات النظام.",
                             "Kanaf scans installed APKs on request without a file picker. It inspects shared files with Android's special access, but cannot read private app data or protected system files."
                         ), color = secondary, style = descriptionStyle)

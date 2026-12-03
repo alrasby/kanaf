@@ -58,7 +58,7 @@ apk_identity() {
   local apk="$1" tools listing verification certificate version
   tools="${ANDROID_HOME:?set trusted Android SDK}/build-tools/35.0.0"
   listing="$("$tools/aapt2" dump badging "$apk")" || return
-  version="$(sed -n "s/^package: name='kanaf[.]nabdhser[.]net' versionCode='\([1-9][0-9]*\)'.*/\1/p" <<< "$listing")"
+  version="$(sed -n "s/^package: name='kanaf[.]nabdhserv[.]net' versionCode='\([1-9][0-9]*\)'.*/\1/p" <<< "$listing")"
   if [[ ! "$version" =~ ^[1-9][0-9]*$ ]]; then
     echo "Unexpected Kanaf application ID or version code: $apk" >&2
     return 2

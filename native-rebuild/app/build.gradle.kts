@@ -14,6 +14,10 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+val playSecurityOnly = providers.gradleProperty("kanafPlayDnsSecurityOnly")
+    .orNull?.also { require(it == "true" || it == "false") {
+        "kanafPlayDnsSecurityOnly must be true or false"
+    } } == "true"
 val officialClamAssets = providers.gradleProperty("kanafOfficialClamAssets").orNull
     ?.let { project.file(it) }
 val signatureAssets = providers.gradleProperty("kanafSignatureAssets").orNull
@@ -73,20 +77,16 @@ android {
             .takeIf { it.matches(Regex("[0-9a-f]{40}")) }?.take(7) ?: "local"
         buildConfigField("String", "KANAF_BUILD_REVISION", "\"$revision\"")
         manifestPlaceholders["kanafAppLabel"] = "Kanaf"
-        applicationId = "kanaf.nabdhser.net"
+        applicationId = "kanaf.nabdhserv.net"
         minSdk = 26
         targetSdk = 36
         versionCode = providers.gradleProperty("kanafReleaseVersionCode").orNull?.toInt() ?: 1
         versionName = providers.gradleProperty("kanafReleaseVersionName").orNull ?: "1.0"
         // Community behavior is unchanged unless the explicit Play flag is passed.
-        val playDns = providers.gradleProperty("kanafPlayDnsSecurityOnly")
-            .orNull?.also { require(it == "true" || it == "false") {
-                "kanafPlayDnsSecurityOnly must be true or false"
-            } } == "true"
-        buildConfigField("boolean", "KANAF_PLAY_DNS_SECURITY_ONLY", "$playDns")
+        buildConfigField("boolean", "KANAF_PLAY_DNS_SECURITY_ONLY", "$playSecurityOnly")
         // The published FGS specialUse justification MUST match DNS behavior
         // in the exact compiled distribution, never the community defaults.
-        manifestPlaceholders["kanafDnsServicePurpose"] = if (playDns)
+        manifestPlaceholders["kanafDnsServicePurpose"] = if (playSecurityOnly)
             "User-initiated DNS-only VPN for malware and phishing protection via encrypted HTTPS"
         else
             "User-initiated DNS-only VPN for optional local ad and tracking domain filtering"
@@ -224,6 +224,11 @@ android {
         }
     }
     val distributionSources = listOf("release") + if (ownerCandidate) listOf("ownerCandidate") else emptyList()
+    if (playSecurityOnly) {
+        (distributionSources + "debug").forEach { source ->
+            sourceSets.getByName(source).manifest.srcFile("src/playStore/AndroidManifest.xml")
+        }
+    }
     distributionSources.forEach { source ->
         sourceSets.getByName(source).java.srcDir("src/productionDiagnostics/java")
         sourceSets.getByName(source).assets.srcDir("src/productionDiagnostics/assets")

@@ -1,5 +1,7 @@
 package com.kanaf.alrasby.engine
 
+import com.kanaf.alrasby.BuildConfig
+
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -60,9 +62,11 @@ class AutomaticDeviceScan {
         private const val MAX_RUNTIME_MS = 8 * 60_000L
         private const val MAX_HASH_BYTES = 256L * 1024 * 1024
         private const val MAX_NATIVE_CHECKS = 100
-        fun sharedStorageGranted(): Boolean = if (Build.VERSION.SDK_INT >= 30) {
-            Environment.isExternalStorageManager()
-        } else true // Android <= 10: request READ_EXTERNAL_STORAGE in the UI.
+        fun sharedStorageGranted(): Boolean = when {
+            BuildConfig.KANAF_PLAY_DNS_SECURITY_ONLY -> false
+            Build.VERSION.SDK_INT >= 30 -> Environment.isExternalStorageManager()
+            else -> true // Android <= 10: request READ_EXTERNAL_STORAGE in the direct-build UI.
+        }
     }
 
     /** Injectable limits for emulator QA; never exceed production ceilings. */

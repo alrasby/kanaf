@@ -110,14 +110,15 @@ jobs:
           bash native-rebuild/tools/gradle_retry_429.sh -p native-rebuild --no-daemon -I "$init_script" \
             -PkanafOfficialClamAssets="$RUNNER_TEMP/clamav-assets" -PkanafArm64Runtime=true \
             -PkanafSignedUpdatesTest=true -PkanafSignatureAssets="$RUNNER_TEMP/kanaf-feed-assets" \
-            -PkanafOwnerCandidate=true -PkanafReleaseVersionCode=3 \
-            :app:assembleDebug :app:testDebugUnitTest :app:assembleDebugAndroidTest :app:assembleOwnerCandidate
+            -PkanafOwnerCandidate=true -PkanafReleaseVersionCode=3 -PkanafPlayDnsSecurityOnly=true \
+            :app:assembleDebug :app:testDebugUnitTest :app:assembleDebugAndroidTest \
+            :app:assembleOwnerCandidate :app:bundleOwnerCandidate :app:verifyKanafPlayDnsPolicy
           apk="Kanaf-Full-ClamAV-${GITHUB_SHA:0:7}-arm64.apk"
           cp native-rebuild/app/build/outputs/apk/debug/app-debug.apk "$apk"
           tools="$ANDROID_HOME/build-tools/35.0.0"
           "$tools/apksigner" verify "$apk"
           "$tools/aapt2" dump badging "$apk" > "$RUNNER_TEMP/kanaf-badging.txt"
-          grep -F "package: name='kanaf.nabdhser.net.beta.phishing'" "$RUNNER_TEMP/kanaf-badging.txt"
+          grep -F "package: name='kanaf.nabdhserv.net.beta.phishing'" "$RUNNER_TEMP/kanaf-badging.txt"
           grep -F "application-label:'Kanaf Phishing Protection Beta'" "$RUNNER_TEMP/kanaf-badging.txt"
           "$tools/zipalign" -c -P 16 4 "$apk"
           for name in main daily bytecode; do
@@ -145,7 +146,7 @@ jobs:
           cp native-rebuild/app/build/outputs/apk/ownerCandidate/app-ownerCandidate-unsigned.apk "$candidate"
           tools="$ANDROID_HOME/build-tools/35.0.0"
           "$tools/aapt2" dump badging "$candidate" > "$RUNNER_TEMP/kanaf-owner-badging.txt"
-          grep -E "^package: name='kanaf[.]nabdhser[.]net' versionCode='3' versionName='[^']+-owner-test'" "$RUNNER_TEMP/kanaf-owner-badging.txt"
+          grep -E "^package: name='kanaf[.]nabdhserv[.]net' versionCode='3' versionName='[^']+-owner-test'" "$RUNNER_TEMP/kanaf-owner-badging.txt"
           grep -F "application-label:'Kanaf Owner Test'" "$RUNNER_TEMP/kanaf-owner-badging.txt"
           if grep -Fxq application-debuggable "$RUNNER_TEMP/kanaf-owner-badging.txt"; then exit 1; fi
           ! "$tools/apksigner" verify "$candidate"
@@ -165,6 +166,28 @@ jobs:
           path: |
             Kanaf-Owner-Candidate-arm64-unsigned.apk
             OWNER-SHA256SUMS.txt
+      - name: Verify and stage the unsigned Play review bundle
+        run: |
+          set -euo pipefail
+          tool="$RUNNER_TEMP/bundletool.jar"
+          curl --fail --silent --show-error --location --proto '=https' --max-time 45 \
+            -o "$tool" https://github.com/google/bundletool/releases/download/1.18.0/bundletool-all-1.18.0.jar
+          echo "78343764d2e79c8f55710378b04981fcb1e46daebfc3b5dc577778082e6a98fd  $tool" | sha256sum -c -
+          aab="Kanaf-Play-Review-arm64-unsigned.aab"
+          cp native-rebuild/app/build/outputs/bundle/ownerCandidate/app-ownerCandidate.aab "$aab"
+          java -jar "$tool" validate --bundle="$aab"
+          java -jar "$tool" dump manifest --bundle="$aab" --module=base > "$RUNNER_TEMP/play-manifest.xml"
+          python3 native-rebuild/tools/audit_play_manifest.py "$RUNNER_TEMP/play-manifest.xml"
+          java -jar "$tool" dump config --bundle="$aab" | grep -F PAGE_ALIGNMENT_16K
+          sha256sum "$aab" > PLAY-SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kanaf-play-review-aab
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            Kanaf-Play-Review-arm64-unsigned.aab
+            PLAY-SHA256SUMS.txt
       - name: Enable hardware acceleration on the ephemeral runner
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -173,7 +196,7 @@ jobs:
       - name: Exercise the packaged ARM64 scanners on Android
         uses: reactivecircus/android-emulator-runner@v2
         env:
-          KANAF_TEST_APP_ID: kanaf.nabdhser.net.beta.phishing
+          KANAF_TEST_APP_ID: kanaf.nabdhserv.net.beta.phishing
           KANAF_TEST_SIGNED_PUBLISHER_FEEDS: 'true'
           KANAF_TEST_OWNER_CANDIDATE: Kanaf-Owner-Candidate-arm64-unsigned.apk
         with:

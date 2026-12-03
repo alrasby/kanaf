@@ -1,131 +1,73 @@
-# Kanaf — Google Play policy review / مراجعة النشر (16 November 2026)
+# Kanaf Google Play policy review
 
-**Decision: NOT READY FOR PLAY SUBMISSION OR PUBLIC CLAIMS OF COMPLETE ANTIVIRUS.**
-This document records evidence requirements; it is **not a Play approval**.
+Reviewed on 3 December 2026 for Android application ID `kanaf.nabdhserv.net`.
+The review bundle is for internal validation. Play Console approval, device
+acceptance and upload signing are pending.
 
-## Findings (from actual Android manifest/code)
+## What the Play build implements
 
-- `targetSdk=36`, `minSdk=26`: satisfies Play's phone target API threshold
-  effective 31 Aug 2026. Device compatibility and 16 KiB physical runtime
-  still require final signed artifacts and hardware tests.
-- `QUERY_ALL_PACKAGES`: broad installed-app access, a potentially permitted
-  antivirus use case but subject to the *Permissions Declaration Form*,
-  necessity demonstration, user-data transparency and Play review. Do not
-  re-use installed-app inventory for analytics, ads, profiling or resale.
-- `MANAGE_EXTERNAL_STORAGE`: potentially permitted for an actual antivirus
-  whose **core** purpose requires all-files access. Kanaf already offers
-  SAF-selected files/folders. Prove with a filmed device test why those
-  privacy-friendly alternatives cannot serve the specific full-storage scan,
-  and exactly which shared files Android allows. Otherwise remove the broad
-  permission in the Play build **only after product approval**. It cannot read
-  protected apps' private storage.
-- `VpnService` + `specialUse` foreground service: needs Play Console
-  declarations, user-facing disclosure **before** Android VPN consent (also
-  through Quick Settings), affirmative opt-in, a short functionality video,
-  and correct explanation of the actual DNS-only local VPN. DNS queries
-  forwarded to selected AdGuard DNS over TLS/HTTPS are received by that
-  **independent provider**, which may see domains and connecting IP addresses.
-  The app cannot promise the provider logs nothing.
-- **HIGH BLOCKER for the default community build: cross-app ad blocking**.
-  There is now a distinct candidate build flag
-  `-PkanafPlayDnsSecurityOnly=true`, which disables the local advertising
-  classifier and restricts upstream DoH to Cloudflare's malware/phishing-only
-  endpoint. See `DNS_DISTRIBUTION_POLICY.md`. The default community build
-  retains its opt-in ad features. The candidate is not Play-approved yet:
-  binary, real-device and policy evidence remain mandatory.
-  The current local DNS blocklist
-  and AdGuard DNS upstream can interfere with ads served by OTHER applications.
-  Google's Device and Network Abuse rules explicitly list this kind of
-  behavior as a violation example. VPN eligibility for device-security apps
-  does **not** automatically override this restriction. Do NOT assert Play
-  compliance while that behavior remains. Resolution requires review of
-  actual traffic/filter semantics and a compliant product decision (e.g.
-  change the Play-distributed implementation to security-only DNS filtering),
-  with written reviewer/legal/Play confirmation as appropriate. Keep all
-  existing features in the development/non-Play build until product approval;
-  do not silently remove them or mislabel ads as malware.
-- `POST_NOTIFICATIONS` and user-initiated 24h-scoped scans: check Android 13+
-  notification consent, opt-out, cancellation, and foreground-service
-  usage on physical devices.
-- AI: offline URL and structural APK models are **advisory**. No claim of
-  continuous surveillance, comprehensive malware protection or independent
-  model accuracy without signed weights, original validated data, and external
-  QA. Do not call unresolved scans "safe."
-- ClamAV libclamav uses **GPLv2**; linking, source availability, notices and
-  any redistribution obligations require specialist review. YARA-X
-  BSD-3-Clause notice/redistribution obligations also apply. ClamAV
-  Talos CVD mirrors/feeds have separate operational and licensing questions;
-  neither CVD nor unaudited third-party signatures should be repackaged as an
-  approved Kanaf Android feed.
+| Area | Build evidence and remaining requirement |
+| --- | --- |
+| Target SDK and native packaging | API 36, minSdk 26, ARM64 native engines. CI validates the AAB and its 16 KiB alignment setting. Verify runtime on a 16 KiB physical device. |
+| Installed-app visibility | `QUERY_ALL_PACKAGES` supports on-device inspection of accessible APKs. The app shows a separate disclosure before the first broad user-initiated scan. Monitoring remains opt-in. Google requires a declaration explaining why launcher-only visibility does not cover this core feature. |
+| Shared files | Play removes both `MANAGE_EXTERNAL_STORAGE` and `READ_EXTERNAL_STORAGE`. Users choose files or folders through Android's document picker. Automatic scans from Home cover accessible installed-app APKs. |
+| VPN and foreground service | Play uses Cloudflare's security-only DoH endpoint and publisher-signed threat domains. The compiled Play configuration disables cross-app advertising filters. Submit the VpnService and `specialUse` foreground service declarations with a video showing in-app and Quick Settings consent, the notification and how to stop filtering. |
+| Updates | Hash and hostname lists are downloaded over HTTPS and verified with the publisher key. Downloaded updates are data. Native engine binaries are supplied through an app release. |
+| App identity and uploading | The test AAB is unsigned. Use a separate Play upload key with Play App Signing. If the publisher wants direct APKs under this ID to update Play installations, enroll the already pinned app-signing identity through Google's supported encrypted import at first setup. |
+| Security classification and efficacy | Samsung App Protection previously classified an older test APK. Repeat the check on the exact signed release. Test native-engine recovery, detection coverage, false positives, battery and network changes on physical ARM64 phones. |
+| Licenses | Review the obligations for ClamAV and its redistributed official CVDs, YARA-X, research rules and signed data. Provide notices and any applicable corresponding source before distributing. |
 
-## Mandatory submission work (publisher and independent QA)
+Official policies on package visibility, scoped storage, VPN and foreground
+services are linked below.
 
-1. Resolve the cross-app ad-blocking policy blocker; record the decision and
-   examine the **final exact compiled variant** (not only UI strings).
-2. Produce a real, licensed, signed, versioned malware feed plus audited
-   ClamAV/YARA-X rules; document dataset provenance and false positives.
-3. Obtain independently labeled actual APK/benign test data with exact
-   7-feature Android extraction parity; train, sign and evaluate a model on
-   an untouched external test set. Do not count synthetic fixtures as evidence.
-4. Test the **same final SHA-256 signed APK** on ARM64 hardware: engine
-   detection, file permissions, app inventory, Android 8–16, background
-   workload, reboots, memory and battery, plus 16 KiB page support on hardware.
-5. Perform live DNS consent tests from **in-app and Quick Settings**, refusal,
-   switching providers, DNS failure/recovery, stop/disconnect as observed from
-   Android's VPN state, strict/automatic system DNS, IPv4/IPv6 and 24h battery.
-6. Submit QUERY_ALL_PACKAGES / All files / VpnService / foreground specialUse
-   declarations with **accurate screenshots and short reviewer-accessible
-   demo**, submit Data safety and a publicly accessible privacy-policy URL.
-   The in-app text is **not** a substitute for the public policy URL.
-7. Sign final APK and AAB with owner-controlled signing keys outside source;
-   verify actual bytes, signatures, SHA-256 identity and independent QA
-   attestation using `check_release_readiness.py`.
-8. For a new **Personal** Play developer account created after 13 Nov 2023,
-   complete at least 12 continuously opted-in closed testers for at least
-   14 days, then apply for production access. Google may request more testing.
-9. Obtain Google Play review outcome. App acceptance cannot be simulated
-   through GitHub Actions or signed by an assistant.
+- [Target API requirement](https://developer.android.com/google/play/requirements/target-sdk)
+- [16 KiB native compatibility](https://developer.android.com/guide/practices/page-sizes)
+- [Broad package visibility](https://support.google.com/googleplay/android-developer/answer/10158779)
+- [All-files access](https://support.google.com/googleplay/android-developer/answer/10467955)
+- [VpnService policy](https://support.google.com/googleplay/android-developer/answer/12564964)
+- [Device and Network Abuse and foreground services](https://support.google.com/googleplay/android-developer/answer/16559646)
+- [Play App Signing](https://developer.android.com/studio/publish/app-signing)
 
-### Possible permission declaration wording (requires factual device proof)
+## Data safety review
 
-- Broad package visibility: "On demand, Kanaf inventories installed
-  application packages to identify packages accessible through Android's
-  package APIs, then analyzes their APK files locally. No installed-app
-  inventory is sold or used for advertising."
-- All-files access: "After explicit Android Settings approval, users can
-  request a shared-storage security scan. This access does not cover
-  protected private app data. We also support scoped SAF file/folder scans."
-  Explain why SAF alone does not deliver the declared core full-storage
-  use case, using an actual screen recording.
-- VPN: "An optional local DNS-only VPN filters DNS queries sent to Kanaf's
-  resolver and forwards permitted queries via encrypted HTTPS to the
-  user's chosen AdGuard DNS provider. The provider may receive domains
-  and connection IP data. The user can stop it and it cannot coexist
-  with other VPNs." **Current ad-blocking implementation must be resolved
-  before claiming Play eligibility.**
+Use the actual signed Play build and applicable policies to submit the
+questionnaire. The following describes data flows visible in the source.
 
-### Required public app privacy policy (NOT YET PUBLISHED)
+| Feature | Data flow to document |
+| --- | --- |
+| APK, file and folder scans | APKs, selected files, labels, SHA-256 values and package-signing comparisons are processed on the phone. Sharing a report is initiated by the user. |
+| Optional DNS VPN | Permitted DNS requests go to the Cloudflare security resolver over HTTPS. Cloudflare may process queried hostnames and the connecting IP. Optional diagnostics are RAM-only and cleared when disabled or the session ends. |
+| Optional destination check | When the user chooses to check a link destination, contacted web servers can receive the URL and connecting IP. Document redirect requests as part of the feature. |
+| Threat-list downloads | The HTTPS host receives a request and the connection IP. Update requests do not send scan files or installed-app inventories. |
+| Vault and settings | Encrypted vault copies, settings and app-permission baselines are held locally. Users can delete vault contents and clear the app's data. |
 
-A publisher-controlled HTTPS webpage, worldwide accessible without login,
-must name Kanaf and the publisher, privacy contact, data types accessed,
-local processing, third-party DNS forwarding, update-server requests,
-retention/deletion, permissions, and any telemetry/SDKs actually enabled.
-The Data safety answers must match the **built binary**, not a proposed policy.
+Publish a public HTTPS privacy policy that names Kanaf and its publisher,
+provides a privacy contact, and documents data handling and retention.
+Link it in Play Console and inside the Play build. Review the sending and
+transient processing exceptions in the Data safety guidance before making
+any declaration. [Data safety guidance](https://support.google.com/googleplay/android-developer/answer/10787469)
 
-## Primary official sources (verified 16 Nov 2026)
+## Release checks
 
-- https://support.google.com/googleplay/android-developer/answer/11926878
-- https://support.google.com/googleplay/android-developer/answer/10158779
-- https://support.google.com/googleplay/android-developer/answer/10467955
-- https://support.google.com/googleplay/android-developer/answer/12564964
-- https://support.google.com/googleplay/android-developer/answer/16559646
-- https://support.google.com/googleplay/android-developer/answer/10144311
-- https://support.google.com/googleplay/android-developer/answer/9859455
-- https://support.google.com/googleplay/android-developer/answer/14151465
-- https://docs.clamav.net/manual/Signatures.html
-- https://docs.clamav.net/appendix/CvdPrivateMirror.html
-- https://github.com/Cisco-Talos/clamav
-- https://github.com/VirusTotal/yara-x/blob/main/LICENSE
+1. Capture evidence on real devices for scanning completion, APK permissions,
+   cancellation, DNS consent and disconnect, IPv4 and IPv6, and battery use.
+2. Complete the applicable declarations in Play Console and submit the signed
+   AAB to testing. For a newly created personal developer account that falls
+   under the testing requirement, Google requires 12 testers opted in for
+   14 continuous days before applying for production access.
+3. Confirm the package and signing certificate of the actual Play-delivered
+   APK. Retain the reviewed artifact hashes. Production access remains a
+   Google review decision.
 
-**This checklist is not legal advice, does not grant Google Play approval,
-and does not substitute for physical-device QA or publisher signatures.**
+[Testing requirements for new personal accounts](https://support.google.com/googleplay/android-developer/answer/14151465)
+
+## Product priorities
+
+- Preserve a completed-scan summary that shows what each engine inspected,
+  skipped or could not read. Make the retry action available from that result.
+- Show the date and coverage of each signed database and the reason when it is
+  stale or unavailable. Refresh the phishing feed with verified sources suited
+  to users in the regions the app serves.
+- Add a local export for concise detection evidence, including the detected
+  rule and relevant file digest. Keep uploading or sharing that report an
+  explicit user action.
