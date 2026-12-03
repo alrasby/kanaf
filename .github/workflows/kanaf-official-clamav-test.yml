@@ -6,6 +6,11 @@ on:
       - '.github/workflows/kanaf-official-clamav-test.yml'
       - 'native-rebuild/**'
   workflow_dispatch:
+    inputs:
+      sign_owner_candidate:
+        description: Sign the verified owner-test APK with the permanent certificate
+        type: boolean
+        default: false
 
 permissions:
   actions: read
@@ -112,7 +117,7 @@ jobs:
           tools="$ANDROID_HOME/build-tools/35.0.0"
           "$tools/apksigner" verify "$apk"
           "$tools/aapt2" dump badging "$apk" > "$RUNNER_TEMP/kanaf-badging.txt"
-          grep -F "package: name='com.kanaf.alrasby.beta.phishing'" "$RUNNER_TEMP/kanaf-badging.txt"
+          grep -F "package: name='kanaf.nabdhser.net.beta.phishing'" "$RUNNER_TEMP/kanaf-badging.txt"
           grep -F "application-label:'Kanaf Phishing Protection Beta'" "$RUNNER_TEMP/kanaf-badging.txt"
           "$tools/zipalign" -c -P 16 4 "$apk"
           for name in main daily bytecode; do
@@ -140,7 +145,7 @@ jobs:
           cp native-rebuild/app/build/outputs/apk/ownerCandidate/app-ownerCandidate-unsigned.apk "$candidate"
           tools="$ANDROID_HOME/build-tools/35.0.0"
           "$tools/aapt2" dump badging "$candidate" > "$RUNNER_TEMP/kanaf-owner-badging.txt"
-          grep -E "^package: name='com[.]kanaf[.]alrasby' versionCode='3' versionName='[^']+-owner-test'" "$RUNNER_TEMP/kanaf-owner-badging.txt"
+          grep -E "^package: name='kanaf[.]nabdhser[.]net' versionCode='3' versionName='[^']+-owner-test'" "$RUNNER_TEMP/kanaf-owner-badging.txt"
           grep -F "application-label:'Kanaf Owner Test'" "$RUNNER_TEMP/kanaf-owner-badging.txt"
           if grep -Fxq application-debuggable "$RUNNER_TEMP/kanaf-owner-badging.txt"; then exit 1; fi
           ! "$tools/apksigner" verify "$candidate"
@@ -168,7 +173,7 @@ jobs:
       - name: Exercise the packaged ARM64 scanners on Android
         uses: reactivecircus/android-emulator-runner@v2
         env:
-          KANAF_TEST_APP_ID: com.kanaf.alrasby.beta.phishing
+          KANAF_TEST_APP_ID: kanaf.nabdhser.net.beta.phishing
           KANAF_TEST_SIGNED_PUBLISHER_FEEDS: 'true'
           KANAF_TEST_OWNER_CANDIDATE: Kanaf-Owner-Candidate-arm64-unsigned.apk
         with:
@@ -187,3 +192,60 @@ jobs:
           name: kanaf-full-clamav-android-runtime
           path: android-runtime.txt
           if-no-files-found: warn
+
+
+  sign-owner-candidate:
+    name: Sign the verified owner APK
+    needs: apk
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      inputs.sign_owner_candidate &&
+      github.repository == 'alrasby/kanaf' &&
+      github.ref == 'refs/heads/fix/official-clamav-android-stability'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: kanaf-android-signing
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/download-artifact@v4
+        with:
+          name: kanaf-owner-signing-candidate
+          path: unsigned
+      - name: Sign and verify using the pinned Android certificate
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.KANAF_ANDROID_KEYSTORE_BASE64 }}
+          SIGNING_KEYSTORE_PASSWORD: ${{ secrets.KANAF_ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set +x
+          set -euo pipefail
+          umask 077
+          if [[ -z "$SIGNING_KEYSTORE_BASE64" || -z "$SIGNING_KEYSTORE_PASSWORD" ]]; then
+            echo "::error::Signing credentials are missing from the kanaf-android-signing environment."
+            exit 2
+          fi
+          signing_tmp="$(mktemp -d "$RUNNER_TEMP/kanaf-signing.XXXXXX")"
+          trap 'rm -rf -- "$signing_tmp"' EXIT
+          export KANAF_OWNER_KEYSTORE_FILE="$signing_tmp/owner.p12"
+          export KANAF_OWNER_PASSWORD_FILE="$signing_tmp/password"
+          printf '%s' "$SIGNING_KEYSTORE_BASE64" | base64 --decode > "$KANAF_OWNER_KEYSTORE_FILE"
+          printf '%s\n' "$SIGNING_KEYSTORE_PASSWORD" > "$KANAF_OWNER_PASSWORD_FILE"
+          unset SIGNING_KEYSTORE_BASE64 SIGNING_KEYSTORE_PASSWORD
+          read -r digest _ < unsigned/OWNER-SHA256SUMS.txt
+          bash native-rebuild/tools/sign_owner_candidate.sh \
+            unsigned/Kanaf-Owner-Candidate-arm64-unsigned.apk "$digest"
+          mkdir -p signed
+          mv -- unsigned/Kanaf-Owner-Candidate-arm64-signed.apk signed/
+          cd signed
+          sha256sum Kanaf-Owner-Candidate-arm64-signed.apk > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kanaf-owner-signed-arm64
+          if-no-files-found: error
+          compression-level: 0
+          path: signed/

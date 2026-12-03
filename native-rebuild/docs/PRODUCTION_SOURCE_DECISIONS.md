@@ -97,7 +97,7 @@ installed by Play is signed by Play with the imported app-signing key.
 Retain the key file and password with the publisher. The public certificate
 can be shared.
 
-For subsequent releases retain `com.kanaf.alrasby`, retain the app-signing
+For subsequent releases retain `kanaf.nabdhser.net`, retain the app-signing
 certificate and increase `versionCode`. The owner's public certificate is
 pinned in `rules/publisher/kanaf-app-signing-public.pem`. The direct build
 checks the keystore before building and verifies the resulting APK signer.
@@ -113,7 +113,7 @@ https://developer.android.com/studio/publish/app-signing
 ## Owner-device signing test
 
 The Android workflow packages an unsigned, non-debug `Kanaf Owner Test` APK
-for ARM64 with package `com.kanaf.alrasby`, version code 3, and the two
+for ARM64 with package `kanaf.nabdhser.net`, version code 3, and the two
 publisher feed URLs. Use the workflow artifact's `OWNER-SHA256SUMS.txt`
 to confirm the unsigned download. On the owner's machine, use Git Bash:
 
@@ -123,8 +123,9 @@ bash tools/sign_owner_candidate.sh /path/to/Kanaf-Owner-Candidate-arm64-unsigned
 
 The local signer uses the Android SDK's verified apksigner JAR and prompts
 for the owner keystore password. It saves the signed APK only after its
-signer matches the pinned public certificate. Version 3 can update the
-previous owner test if the app-signing certificate matches. An approved
+signer matches the pinned public certificate. The change from `com.kanaf.alrasby` to `kanaf.nabdhser.net` requires a
+separate initial installation. Subsequent releases can update this package
+when the app-signing certificate matches and the version code increases. An approved
 release that follows this candidate should use version code 4 or higher.
 
 For automation on a trusted publisher-controlled runner, point
@@ -134,6 +135,16 @@ local secret manager. The signing wrapper then runs without a prompt.
 The unsigned input digest and pinned output certificate are still verified.
 Public builds supply only the unsigned candidate and its digest.
 This owner test is available before the complete Release/Play approvals.
+
+The existing GitHub Actions workflow also supports the manual
+`sign_owner_candidate` option after Android tests pass. The repository owner
+must provision the `kanaf-android-signing` deployment environment, restrict
+it to the reviewed release branch, configure required approval where available,
+and populate its `KANAF_ANDROID_KEYSTORE_BASE64` and
+`KANAF_ANDROID_KEYSTORE_PASSWORD` secrets through GitHub Settings. The signing
+job uses the existing key, verifies the APK against the committed public
+certificate, and uploads only the signed candidate and its checksum. App
+release approval and Google Play enrollment are separate steps.
 
 ## 6. Final gates that cannot be self-certified
 

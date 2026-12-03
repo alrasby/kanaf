@@ -41,9 +41,9 @@ import java.util.concurrent.TimeUnit
  */
 class KanafDnsVpnService : VpnService() {
     companion object {
-        const val ACTION_START = "com.kanaf.alrasby.DNS_START"
-        const val ACTION_STOP = "com.kanaf.alrasby.DNS_STOP"
-        const val ACTION_CHANGE_PROVIDER = "com.kanaf.alrasby.DNS_CHANGE_PROVIDER"
+        const val ACTION_START = BuildConfig.APPLICATION_ID + ".DNS_START"
+        const val ACTION_STOP = BuildConfig.APPLICATION_ID + ".DNS_STOP"
+        const val ACTION_CHANGE_PROVIDER = BuildConfig.APPLICATION_ID + ".DNS_CHANGE_PROVIDER"
         const val EXTRA_PROVIDER = "provider_host"
         private const val CHANNEL_ID = "kanaf_dns_ad_filter_v1"
         private const val TUN_IP = "10.111.222.1"

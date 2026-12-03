@@ -9,7 +9,7 @@ gradle :app:assembleDebug :app:testDebugUnitTest \
   -PkanafArm64Runtime=true
 ```
 
-Provide the project's verified ARM64 ClamAV, supporting library, and YARA-X binaries as described in the native packaging workflow. The Gradle property adds all three unmodified Cisco files. The GitHub Actions build uses the separate `com.kanaf.alrasby.fulltest.devicescan` test identity. Development builds may omit the official archives. The release preflight requires them. Set `KANAF_OFFICIAL_CLAM_ASSETS` to the absolute prepared directory when running `tools/build_approved_release.sh build`.
+Provide the project's verified ARM64 ClamAV, supporting library, and YARA-X binaries as described in the native packaging workflow. The Gradle property adds all three unmodified Cisco files. The GitHub Actions build uses the separate `kanaf.nabdhser.net.fulltest.devicescan` test identity. Development builds may omit the official archives. The release preflight requires them. Set `KANAF_OFFICIAL_CLAM_ASSETS` to the absolute prepared directory when running `tools/build_approved_release.sh build`.
 
 Updating the bundled official database requires a new build. The independent publisher-signed exact-file feed continues to work. Native rules use the expanded binary baseline with feed version 1 and honor a trusted version 2 or newer as the current exact-file set. The test artifact includes `CLAMAV-DATABASES.txt` with the upstream versions, signature totals and counts of names beginning with `Andr.`. The latter count describes named signatures in those files. It is not a family count or a measured detection rate.
 

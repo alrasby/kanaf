@@ -73,7 +73,7 @@ android {
             .takeIf { it.matches(Regex("[0-9a-f]{40}")) }?.take(7) ?: "local"
         buildConfigField("String", "KANAF_BUILD_REVISION", "\"$revision\"")
         manifestPlaceholders["kanafAppLabel"] = "Kanaf"
-        applicationId = "com.kanaf.alrasby"
+        applicationId = "kanaf.nabdhser.net"
         minSdk = 26
         targetSdk = 36
         versionCode = providers.gradleProperty("kanafReleaseVersionCode").orNull?.toInt() ?: 1
