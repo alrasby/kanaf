@@ -1,6 +1,9 @@
 package com.kanaf.alrasby
 
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.lifecycle.ViewModelProvider
+import com.kanaf.alrasby.engine.AutomaticDeviceScan
+import java.io.File
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -82,6 +85,32 @@ class KanafUiNavigationTest {
         rule.onNodeWithTag("device_scan_button").performClick()
         rule.onNodeWithTag("scan_apps_only").assertExists()
         rule.onNodeWithTag("grant_files_for_auto_scan").assertExists()
+    }
+
+    @Test fun scanResultShowsPendingCountAndRunsNextBatch() {
+        rule.onNodeWithTag("settings_button").performClick()
+        rule.onNodeWithTag("lang_en").performScrollTo().performClick()
+        rule.onNodeWithTag("settings_button").performClick()
+        val activity = rule.activity
+        val targets = List(101) { index ->
+            AutomaticDeviceScan.RetryTarget(File(activity.cacheDir, "missing-scan-$index.apk"),
+                "Unavailable APK", installed = true, isSplit = false)
+        }
+        val session = rule.runOnIdle {
+            ViewModelProvider(activity)[DeviceScanSession::class.java].also {
+                it.start(includeSharedStorage = false, retryTargets = targets)
+            }
+        }
+        rule.waitUntil(10_000) { session.state.value.result?.getOrNull()?.retryTargets?.size == 1 }
+        rule.onNodeWithTag("device_scan_summary").performScrollTo().assertExists()
+        rule.onNodeWithText("Items waiting for another scan: 1").assertExists()
+        rule.onNodeWithTag("retry_incomplete_device_scan").performScrollTo().performClick()
+        rule.waitUntil(10_000) {
+            session.state.value.result?.getOrNull()?.let {
+                it.appApksAttempted == 1 && it.retryTargets.isEmpty()
+            } == true
+        }
+        rule.onNodeWithTag("retry_incomplete_device_scan").assertDoesNotExist()
     }
 
     @Test fun featureDescriptionsHaveCompactReadableTextInBothLanguages() {
