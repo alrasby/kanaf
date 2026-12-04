@@ -49,6 +49,7 @@ import com.kanaf.alrasby.engine.KanafPrivacyDisclosure
 import com.kanaf.alrasby.engine.DnsProviderStore
 import com.kanaf.alrasby.engine.EncryptedVault
 import com.kanaf.alrasby.engine.InstalledAppInventory
+import com.kanaf.alrasby.engine.AutomaticDeviceScan
 import com.kanaf.alrasby.engine.PrivacyAudit
 import com.kanaf.alrasby.engine.ProtectionHealth
 import com.kanaf.alrasby.engine.ProtectionControl
@@ -119,7 +120,8 @@ fun KanafGlassHome(
     onPickFile: () -> Unit,
     deviceScanStatus: String,
     deviceScanSummary: String,
-    deviceScanFindings: List<String>,
+    deviceScanFindings: List<AutomaticDeviceScan.Finding>,
+    pendingDeviceScanItems: Int,
     onDeviceScan: () -> Unit,
     canResumeDeviceScan: Boolean,
     onShareDetectionReport: (() -> Unit)?,
@@ -502,34 +504,47 @@ fun KanafGlassHome(
                                 color = ink, fontWeight = FontWeight.Bold,
                                 style = MaterialTheme.typography.titleMedium)
                             if (deviceScanSummary.isNotBlank()) {
-                                Text(deviceScanSummary, color = ink, style = MaterialTheme.typography.bodyMedium)
-                                deviceScanFindings.take(if (detailsOpen) 0 else 3).forEach { finding ->
-                                    Text(finding, color = secondary, style = MaterialTheme.typography.bodySmall)
+                                Text(deviceScanSummary, color = ink, style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.testTag("device_scan_summary"))
+                                if (!detailsOpen) deviceScanFindings.take(3).forEach { finding ->
+                                    HorizontalDivider(color = stroke)
+                                    Text(finding.source, color = ink, fontWeight = FontWeight.SemiBold,
+                                        style = MaterialTheme.typography.bodyMedium)
+                                    Text(finding.evidence(uiLanguage.isArabic()), color = secondary,
+                                        style = MaterialTheme.typography.bodySmall)
+                                    Text(finding.action(uiLanguage.isArabic()), color = ink,
+                                        style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                            onRetryIncompleteScan?.let { retry ->
+                                Text(tr(
+                                    "عناصر تنتظر إعادة الفحص: $pendingDeviceScanItems",
+                                    "Items waiting for another scan: $pendingDeviceScanItems"
+                                ), color = secondary, style = MaterialTheme.typography.bodySmall)
+                                Button(onClick = retry, enabled = !busy,
+                                    modifier = Modifier.fillMaxWidth().testTag("retry_incomplete_device_scan")) {
+                                    Text(tr("فحص الدفعة التالية", "Scan next batch"))
+                                }
+                            }
+                            if (canResumeDeviceScan) {
+                                OutlinedButton(onClick = onDeviceScan, enabled = !busy,
+                                    modifier = Modifier.fillMaxWidth()) {
+                                    Text(tr("استئناف فحص الجهاز", "Resume device scan"))
                                 }
                             }
                             if (detailsOpen || deviceScanSummary.isBlank()) {
                                 Text(deviceScanStatus, color = secondary, style = MaterialTheme.typography.bodySmall)
                             }
-                            TextButton(onClick = { detailsOpen = !detailsOpen },
-                                modifier = Modifier.fillMaxWidth()
-                                    .testTag("scan_report_details")) {
-                                Text(if (detailsOpen) tr("إخفاء التفاصيل", "Hide details")
-                                    else tr("عرض التقرير", "View report"))
-                            }
-                            if (canResumeDeviceScan) {
-                                TextButton(onClick = onDeviceScan, enabled = !busy) {
-                                    Text(tr("استئناف الفحص", "Resume scan"))
+                            if (deviceScanSummary.isNotBlank()) {
+                                TextButton(onClick = { detailsOpen = !detailsOpen },
+                                    modifier = Modifier.fillMaxWidth().testTag("scan_report_details")) {
+                                    Text(if (detailsOpen) tr("إخفاء التفاصيل", "Hide details")
+                                        else tr("عرض التقرير", "View report"))
                                 }
                             }
                             onShareDetectionReport?.let { share ->
                                 TextButton(onClick = share, enabled = !busy) {
                                     Text(tr("مشاركة ملخص التنبيه", "Share detection summary"))
-                                }
-                            }
-                            onRetryIncompleteScan?.let { retry ->
-                                TextButton(onClick = retry, enabled = !busy,
-                                    modifier = Modifier.testTag("retry_incomplete_device_scan")) {
-                                    Text(tr("أعد فحص العناصر المتعذّرة", "Retry incomplete items"))
                                 }
                             }
                             TextButton(onClick = onShareReport, enabled = !busy, modifier = Modifier.testTag("export_device_report")) {
@@ -1509,9 +1524,19 @@ fun KanafGlassHome(
                                 val privacyText = PrivacyAudit.describe(entry.privacy, uiLanguage.isArabic())
                                 if (privacyText.isNotBlank()) Text(privacyText, color = secondary,
                                     style = MaterialTheme.typography.bodySmall)
-                                if (entry.permissionChanges.isNotEmpty()) Text(
-                                    tr("أذونات أضيفت منذ المراجعة السابقة: ", "Permissions added since previous review: ") +
-                                        entry.permissionChanges.joinToString(), color = secondary,
+                                val addedSensitive = PrivacyAudit.requestedLabels(
+                                    entry.permissionChanges, uiLanguage.isArabic())
+                                if (addedSensitive.isNotEmpty()) {
+                                    Text(tr("أذونات حساسة طلبها التطبيق مؤخرًا", "Newly requested sensitive permissions"),
+                                        color = ink, fontWeight = FontWeight.SemiBold,
+                                        style = MaterialTheme.typography.bodyMedium)
+                                    Text(addedSensitive.joinToString(" · "), color = secondary,
+                                        style = MaterialTheme.typography.bodySmall)
+                                }
+                                val otherAdded = entry.permissionChanges.filterNot(PrivacyAudit::isSensitive)
+                                if (otherAdded.isNotEmpty()) Text(
+                                    tr("أذونات أخرى أُضيفت: ", "Other newly requested permissions: ") +
+                                        otherAdded.joinToString(), color = secondary,
                                     style = MaterialTheme.typography.bodySmall)
                                 if (entry.signerChanged) Text(tr(
                                     "تغيرت شهادة التوقيع ولم يُتحقق من تسلسلها؛ راجع المصدر.",
@@ -1524,7 +1549,9 @@ fun KanafGlassHome(
                                 OutlinedButton(
                                     onClick = { onOpenAppDetails(entry.packageName) },
                                     modifier = Modifier.fillMaxWidth()) {
-                                    Text(tr("إدارة التطبيق في أندرويد", "Manage in Android Settings"))
+                                    Text(if (addedSensitive.isNotEmpty())
+                                        tr("مراجعة الأذونات في أندرويد", "Review permissions in Android")
+                                    else tr("إدارة التطبيق في أندرويد", "Manage in Android Settings"))
                                 }
                             }
                         }

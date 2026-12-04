@@ -3,7 +3,7 @@ package com.kanaf.alrasby
 import com.kanaf.alrasby.engine.AutomaticDeviceScan
 import com.kanaf.alrasby.engine.ThreatFamily
 
-private fun AutomaticDeviceScan.Finding.evidence(arabic: Boolean): String = when {
+internal fun AutomaticDeviceScan.Finding.evidence(arabic: Boolean): String = when {
     isSignature -> {
         val names = engines.joinToString(" · ") {
             when (it) {
@@ -20,7 +20,7 @@ private fun AutomaticDeviceScan.Finding.evidence(arabic: Boolean): String = when
     else -> if (arabic) "تغيّر محتوى الملف أثناء الفحص" else "File content changed during inspection"
 }
 
-private fun AutomaticDeviceScan.Finding.action(arabic: Boolean): String = when {
+internal fun AutomaticDeviceScan.Finding.action(arabic: Boolean): String = when {
     isSignature && ThreatFamily.classify(label) == ThreatFamily.Kind.TEST_SAMPLE ->
         if (arabic) "عينة اختبار. لا يلزم اتخاذ إجراء." else "Test sample. No action is needed."
     isSignature ->
@@ -48,13 +48,32 @@ internal fun AutomaticDeviceScan.Report.detectionReport(arabic: Boolean): String
 internal fun AutomaticDeviceScan.Report.summary(arabic: Boolean): String = buildString {
     val attempted = appApksAttempted + sharedFilesAttempted
     val completed = (attempted - incomplete).coerceAtLeast(0)
-    appendLine(if (arabic) "فحص مكتمل: $completed من $attempted ملفًا · فحص غير مكتمل: $incomplete"
-        else "Completed: $completed of $attempted files · Incomplete: $incomplete")
-    append(if (arabic) "تطابقات تهديد: $matches · تحذيرات بنيوية: $structuralWarnings"
-        else "Threat matches: $matches · Archive warnings: $structuralWarnings")
+    val headline = when {
+        matches > 0 -> if (arabic) "راجع تطابقات التهديد" else "Review threat matches"
+        structuralWarnings > 0 -> if (arabic) "راجع تحذيرات بنية الملفات" else "Review archive warnings"
+        attempted == 0 -> if (arabic) "لم يُفحص أي ملف في هذه المحاولة" else "No files inspected in this attempt"
+        incomplete > 0 || truncated || inventoryIssues > 0 ->
+            if (arabic) "الفحص غير مكتمل" else "Scan incomplete"
+        else -> if (arabic) "لا تطابقات مع القواعد المستخدمة" else "No matches in the rules checked"
+    }
+    appendLine(headline)
+    appendLine(if (arabic) "اكتمل فحص $completed من $attempted ملفًا · فحص غير مكتمل: $incomplete"
+        else "$completed of $attempted files fully inspected · Incomplete: $incomplete")
+    if (matches > 0 || structuralWarnings > 0) {
+        appendLine(if (arabic) "تطابقات تهديد: $matches · تحذيرات بنيوية: $structuralWarnings"
+            else "Threat matches: $matches · Archive warnings: $structuralWarnings")
+    }
     if (truncated || inventoryIssues > 0) {
-        appendLine()
-        append(if (arabic) "بقيت عناصر خارج نطاق هذه المحاولة."
+        appendLine(if (arabic) "بقيت عناصر خارج نطاق هذه المحاولة."
             else "Some items were outside the coverage of this attempt.")
     }
-}
+}.trimEnd()
+
+internal fun AutomaticDeviceScan.Report.priorityFindings(): List<AutomaticDeviceScan.Finding> =
+    findings.sortedBy {
+        when {
+            it.isSignature && ThreatFamily.classify(it.label) != ThreatFamily.Kind.TEST_SAMPLE -> 0
+            !it.isSignature -> 1
+            else -> 2
+        }
+    }

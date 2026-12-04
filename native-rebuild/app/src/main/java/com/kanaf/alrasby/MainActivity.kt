@@ -1361,8 +1361,8 @@ private fun KanafScreen(
         onPickFile = { picker.launch(arrayOf("*/*")) },
         deviceScanStatus = deviceScanStatus.displayed(uiLanguage),
         deviceScanSummary = deviceScanState.result?.getOrNull()?.summary(arabic).orEmpty(),
-        deviceScanFindings = deviceScanState.result?.getOrNull()?.findings.orEmpty()
-            .map { it.explanation(arabic) },
+        deviceScanFindings = deviceScanState.result?.getOrNull()?.priorityFindings().orEmpty(),
+        pendingDeviceScanItems = deviceScanState.result?.getOrNull()?.retryTargets?.size ?: 0,
         onDeviceScan = {
             if (BuildConfig.KANAF_PLAY_DNS_SECURITY_ONLY) {
                 if (playConsent.getBoolean("app_inventory", false)) startAutomaticDeviceScan()

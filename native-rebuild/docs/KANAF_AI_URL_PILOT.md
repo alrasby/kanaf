@@ -45,3 +45,22 @@ label-reviewed Android APK corpus with the same 7 features extracted from
 actual APKs, independent cross-source holdouts, family/drift/fairness
 validation, calibration, physical-device resource testing, offline publisher
 key management, malware feed coverage and Play compliance.
+
+## Comparison with the signed domain feed
+
+`tools/benchmark_url_risk_model.py` takes a completed training directory, a
+separate line-delimited phishing snapshot, and a Kanaf domain ZIP verified
+with the publisher key. It compares the signed hostname feed and its union
+with advisory model alerts at the threshold fixed during training validation.
+The script reports counts by hostname, also showing country-code suffixes
+as a limited regional proxy. It accesses neither the network nor listed URLs.
+
+On December 4, 2026, a public OpenPhish community-feed snapshot yielded 266
+distinct hostnames (two with the regional country-code suffixes used here).
+With signed Kanaf feed v2 as the baseline, the model added alerts for all
+266 at that threshold. It also alerted for all 19 manually selected regional
+public homepages. These controls cover homepages only. The phishing sample is
+global and may overlap earlier threat feeds or historical training records.
+The comparison provides no estimate of operational precision, battery use,
+or regional recall. It supports keeping the pilot out of distribution builds.
+Only aggregate counts and snapshot digests should be shared.
