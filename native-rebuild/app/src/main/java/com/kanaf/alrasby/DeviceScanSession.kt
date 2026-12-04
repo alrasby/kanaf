@@ -3,6 +3,8 @@ package com.kanaf.alrasby
 import android.app.ActivityManager
 import android.app.Application
 import android.app.ApplicationExitInfo
+import android.content.Intent
+import androidx.core.content.ContextCompat
 import android.os.Build
 import android.os.Process
 import androidx.lifecycle.AndroidViewModel
@@ -11,6 +13,7 @@ import com.kanaf.alrasby.engine.AutomaticDeviceScan
 import com.kanaf.alrasby.engine.ProtectionHealth
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -19,8 +22,20 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 
-/** Owns scans across Activity recreation and keeps a local, file-name-free checkpoint. */
+/** UI access to the process-wide, foreground-service scan. */
 internal class DeviceScanSession(application: Application) : AndroidViewModel(application) {
+    private val controller = (application as KanafApplication).deviceScan
+    val state = controller.state
+
+    init { controller.restoreInterruption(viewModelScope) }
+
+    fun start(includeSharedStorage: Boolean, retryTargets: List<AutomaticDeviceScan.RetryTarget>? = null) =
+        controller.start(includeSharedStorage, retryTargets)
+
+    fun stop() = controller.stop()
+}
+
+internal class DeviceScanController(private val application: Application) {
     data class State(
         val active: Boolean = false,
         val progress: AutomaticDeviceScan.Progress? = null,
@@ -34,21 +49,29 @@ internal class DeviceScanSession(application: Application) : AndroidViewModel(ap
     )
 
     private val checkpoint = application.getSharedPreferences("device_scan_checkpoint", 0)
-    private val current = MutableStateFlow(State(interruption =
-        checkpoint.getInt("attempted", -1).takeIf { it >= 0 }?.let {
-            Interruption(it, checkpoint.getString("phase", "").orEmpty(),
-                checkpoint.getString("build", null), canResume = !checkpoint.getBoolean("targeted", false))
-        }))
+    private val current = MutableStateFlow(State())
     val state = current.asStateFlow()
     private val cancellation = AtomicBoolean(false)
+    private var pending: Request? = null
+    @Volatile private var running: Request? = null
 
-    init {
-        val previous = current.value.interruption
+    data class Request(
+        val includeSharedStorage: Boolean,
+        val retryTargets: List<AutomaticDeviceScan.RetryTarget>?
+    )
+
+    fun restoreInterruption(scope: CoroutineScope) {
+        if (current.value.active || current.value.result != null) return
+        val previous = checkpoint.getInt("attempted", -1).takeIf { it >= 0 }?.let {
+            Interruption(it, checkpoint.getString("phase", "").orEmpty(),
+                checkpoint.getString("build", null), canResume = !checkpoint.getBoolean("targeted", false))
+        }
+        current.value = State(interruption = previous)
         if (previous != null && Build.VERSION.SDK_INT >= 30) {
             val pid = checkpoint.getInt("pid", 0)
             val started = checkpoint.getLong("started", 0L)
             if (pid > 0 && pid != Process.myPid() && started > 0) {
-                viewModelScope.launch {
+                scope.launch {
                     val reason = withContext(Dispatchers.IO) {
                         runCatching {
                             val manager = application.getSystemService(ActivityManager::class.java)
@@ -66,67 +89,93 @@ internal class DeviceScanSession(application: Application) : AndroidViewModel(ap
         }
     }
 
-    fun start(includeSharedStorage: Boolean, retryTargets: List<AutomaticDeviceScan.RetryTarget>? = null) {
+    fun start(includeSharedStorage: Boolean, retryTargets: List<AutomaticDeviceScan.RetryTarget>?) {
         if (current.value.active) return
         cancellation.set(false)
+        val previous = current.value
+        pending = Request(includeSharedStorage, retryTargets)
         current.value = State(active = true, progress = AutomaticDeviceScan.Progress(0, 0, "inventory"))
-        viewModelScope.launch {
-            var lastProgress = AutomaticDeviceScan.Progress(0, 0, "inventory")
-            val result = withContext(Dispatchers.IO) {
-                try {
-                    checkpoint.edit().putInt("attempted", 0).putInt("pid", Process.myPid())
-                        .putLong("started", System.currentTimeMillis()).putString("phase", "inventory")
-                        .putString("build", BuildConfig.KANAF_BUILD_REVISION)
-                        .putBoolean("targeted", retryTargets != null).commit()
-                    var lastSaved = 0
-                    var phase = "inventory"
-                    val report = runInterruptible {
-                        AutomaticDeviceScan().run(getApplication(), includeSharedStorage,
-                            retryTargets = retryTargets,
-                            cancelled = cancellation::get, progress = { progress ->
-                                if (progress.phase != "done") lastProgress = progress
-                                current.value = State(active = true, progress = progress)
-                                if (progress.attempted - lastSaved >= 48 || progress.phase != phase) {
-                                    checkpoint.edit().putInt("attempted", progress.attempted)
-                                        .putString("phase", progress.phase).commit()
-                                    lastSaved = progress.attempted
-                                    phase = progress.phase
-                                }
-                            })
-                    }
-                    ProtectionHealth.recordScan(getApplication(), report.matches, report.incomplete)
-                    if (report.stopReason != AutomaticDeviceScan.StopReason.TIME_LIMIT || retryTargets != null) {
-                        checkpoint.edit().clear().commit()
-                    } else {
-                        checkpoint.edit().putInt("attempted", lastProgress.attempted)
-                            .putString("phase", lastProgress.phase).commit()
-                    }
-                    Result.success(report)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (failure: Exception) {
+        try {
+            ContextCompat.startForegroundService(application, Intent(application, DeviceScanService::class.java))
+        } catch (failure: RuntimeException) {
+            pending = null
+            current.value = previous.copy(result = Result.failure(failure))
+        }
+    }
+
+    fun takeRequest(): Request? = pending.also {
+        pending = null
+        running = it
+    }
+
+    fun startFailed(failure: RuntimeException) {
+        running = null
+        current.value = State(result = Result.failure(failure))
+    }
+
+    suspend fun run(request: Request) {
+        val (includeSharedStorage, retryTargets) = request
+        var lastProgress = AutomaticDeviceScan.Progress(0, 0, "inventory")
+        val result = withContext(Dispatchers.IO) {
+            try {
+                checkpoint.edit().putInt("attempted", 0).putInt("pid", Process.myPid())
+                    .putLong("started", System.currentTimeMillis()).putString("phase", "inventory")
+                    .putString("build", BuildConfig.KANAF_BUILD_REVISION)
+                    .putBoolean("targeted", retryTargets != null).commit()
+                var lastSaved = 0
+                var phase = "inventory"
+                val report = runInterruptible {
+                    AutomaticDeviceScan().run(application, includeSharedStorage,
+                        retryTargets = retryTargets,
+                        cancelled = cancellation::get, progress = { progress ->
+                            if (progress.phase != "done") lastProgress = progress
+                            current.update { if (running === request) it.copy(progress = progress) else it }
+                            if (running === request && (progress.attempted - lastSaved >= 48 || progress.phase != phase)) {
+                                checkpoint.edit().putInt("attempted", progress.attempted)
+                                    .putString("phase", progress.phase).commit()
+                                lastSaved = progress.attempted
+                                phase = progress.phase
+                            }
+                        })
+                }
+                ProtectionHealth.recordScan(application, report.matches, report.incomplete)
+                if (report.stopReason != AutomaticDeviceScan.StopReason.TIME_LIMIT || retryTargets != null) {
+                    checkpoint.edit().clear().commit()
+                } else {
                     checkpoint.edit().putInt("attempted", lastProgress.attempted)
                         .putString("phase", lastProgress.phase).commit()
-                    Result.failure(failure)
                 }
+                Result.success(report)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                checkpoint.edit().putInt("attempted", lastProgress.attempted)
+                    .putString("phase", lastProgress.phase).commit()
+                Result.failure(failure)
             }
-            val interrupted = result.isFailure && retryTargets == null
-            current.value = State(result = result, interruption = if (interrupted) {
-                Interruption(lastProgress.attempted, lastProgress.phase, BuildConfig.KANAF_BUILD_REVISION)
-            } else null)
         }
+        running = null
+        val interrupted = result.isFailure && retryTargets == null
+        current.value = State(result = result, interruption = if (interrupted) {
+            Interruption(lastProgress.attempted, lastProgress.phase, BuildConfig.KANAF_BUILD_REVISION)
+        } else null)
     }
 
     fun stop() {
         cancellation.set(true)
     }
 
-    override fun onCleared() {
-        stop()
+    fun onServiceInterrupted() {
+        running = null
+        val state = current.value
+        if (!state.active) return
+        val progress = state.progress
+        current.value = State(interruption = Interruption(
+            progress?.attempted ?: 0, progress?.phase ?: "inventory", BuildConfig.KANAF_BUILD_REVISION))
     }
 }
 
-internal fun DeviceScanSession.Interruption.description(): KanafMessage {
+internal fun DeviceScanController.Interruption.description(): KanafMessage {
     val phaseAr = when (phase) {
         "inventory" -> "حصر التطبيقات"
         "apps" -> "التطبيقات المثبتة"

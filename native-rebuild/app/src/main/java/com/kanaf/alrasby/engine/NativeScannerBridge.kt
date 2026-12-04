@@ -74,9 +74,10 @@ object NativeScannerBridge {
     fun scan(context: Context, uri: Uri): Report = scan(context, uri, true)
 
     internal fun scan(context: Context, uri: Uri, allowOfficial: Boolean, allowYara: Boolean = true,
+                      onStage: (NativeScanProtocol.Stage) -> Unit = {},
                       cancelled: () -> Boolean = { false }): Report =
         NativeScanProcessClient.execute(context, NativeScanProtocol.REQUEST_FILE, uri, allowOfficial, allowYara,
-            cancelled = cancelled)
+            onStage = onStage, cancelled = cancelled)
 
     /** Built-in harmless engine self-test, executed in a separate worker process. */
     fun selfTest(context: Context): Report =

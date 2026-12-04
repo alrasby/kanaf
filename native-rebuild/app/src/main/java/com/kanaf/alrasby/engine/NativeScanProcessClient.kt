@@ -26,6 +26,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal object NativeScanProcessClient {
     fun execute(context: Context, mode: Int, uri: Uri?, allowOfficial: Boolean = true,
                 allowYara: Boolean = true, debugStopAtYara: Boolean = false,
+                onStage: (NativeScanProtocol.Stage) -> Unit = {},
                 cancelled: () -> Boolean = { false }): NativeScannerBridge.Report {
         if (Looper.myLooper() == Looper.getMainLooper()) {
             return NativeScanProtocol.unavailable("scanner-called-on-main-thread")
@@ -108,7 +109,12 @@ internal object NativeScanProcessClient {
                     val waitMs = if (mode == NativeScanProtocol.REQUEST_DEBUG_CRASH) 20_000L
                     else NativeScanProtocol.watchdogMs(mode, allowOfficial && OfficialClamDatabase.bundled) + 10_000L
                     val deadline = SystemClock.elapsedRealtime() + waitMs
+                    var lastStage: NativeScanProtocol.Stage? = null
                     while (!cancelled()) {
+                        stage.get()?.takeIf { it != lastStage }?.let {
+                            lastStage = it
+                            onStage(it)
+                        }
                         val remaining = deadline - SystemClock.elapsedRealtime()
                         if (remaining <= 0 || done.await(remaining.coerceAtMost(200L), TimeUnit.MILLISECONDS)) break
                     }

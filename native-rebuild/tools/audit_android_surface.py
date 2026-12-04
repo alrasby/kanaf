@@ -14,6 +14,8 @@ ALLOWED_PERMISSIONS = {
     "android.permission.READ_EXTERNAL_STORAGE",
     "android.permission.FOREGROUND_SERVICE",
     "android.permission.FOREGROUND_SERVICE_SPECIAL_USE",
+    "android.permission.FOREGROUND_SERVICE_DATA_SYNC",
+    "android.permission.WAKE_LOCK",
 }
 EXPECTED_EXPORTED = {
     (".MainActivity", "activity"): (True, None),

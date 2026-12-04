@@ -219,12 +219,18 @@ private fun KanafScreen(
         when (progress.phase) {
             "inventory" -> localized("جارٍ حصر التطبيقات…", "Listing installed apps…")
             "apps" -> localized(
-                "التطبيقات المتاحة: ${progress.applications} · حزم APK التي بدأت معالجتها: ${progress.appApks}",
-                "Available apps: ${progress.applications} · APKs started: ${progress.appApks}")
-            "files" -> localized("الملفات المشتركة: ${progress.sharedFiles}",
-                "Shared files: ${progress.sharedFiles}")
-            "deep" -> localized("فحص معمّق بالمحركات · الملفات المرسلة ${progress.nativeAttempted}",
-                "Deep inspection · Files submitted ${progress.nativeAttempted}")
+                "جارٍ حساب بصمات التطبيقات · حزم APK التي بدأت معالجتها: ${progress.appApks} · البصمات المكتملة: ${progress.hashed}",
+                "Hashing installed apps · APKs started: ${progress.appApks} · Hashes completed: ${progress.hashed}")
+            "files" -> localized(
+                "جارٍ حساب بصمات الملفات المشتركة · الملفات التي بدأت معالجتها: ${progress.sharedFiles} · إجمالي البصمات: ${progress.hashed}",
+                "Hashing shared files · Files started: ${progress.sharedFiles} · Total hashes: ${progress.hashed}")
+            "deep" -> {
+                val stage = progress.nativeStage?.let {
+                    com.kanaf.alrasby.engine.ScanEvidenceText.workerStage(it, arabic)
+                } ?: localized("فحص محلي بالمحركات", "Local engine scan")
+                localized("$stage · أعادت المحركات نتيجة لـ ${progress.nativeReturned} من ${progress.nativeAttempted}",
+                    "$stage · Engine results returned for ${progress.nativeReturned} of ${progress.nativeAttempted}")
+            }
             "done" -> localized("جارٍ إعداد التقرير…", "Preparing the report…")
             else -> ""
         }
@@ -293,7 +299,7 @@ private fun KanafScreen(
                             "، ملفات مشتركة=" + scan.sharedFilesAttempted +
                             "، ملفات APK محفوظة=" + scan.storedApksAttempted +
                             "، بصمات محسوبة=" + scan.hashed +
-                            "، ملفات أُرسلت إلى المحركات=" + scan.nativeChecked +
+                            "، ملفات بدأت محاولة فحصها بالمحركات المحلية=" + scan.nativeChecked +
                             " (تطبيقات=" + scan.nativeInstalledAttempts +
                             "، ملفات مشتركة=" + scan.nativeSharedAttempts + ")" +
                             "، تطابقات تهديد=" + scan.matches + "، عينات اختبار=" + scan.testSamples +
@@ -321,7 +327,7 @@ private fun KanafScreen(
                             ", shared files=" + scan.sharedFilesAttempted +
                             ", stored APKs=" + scan.storedApksAttempted +
                             ", SHA-256 completed=" + scan.hashed +
-                            ", files submitted to native engines=" + scan.nativeChecked +
+                            ", files with a local engine attempt=" + scan.nativeChecked +
                             " (installed=" + scan.nativeInstalledAttempts +
                             ", shared=" + scan.nativeSharedAttempts + ")" +
                             ", threat matches=" + scan.matches + ", harmless test samples=" + scan.testSamples +

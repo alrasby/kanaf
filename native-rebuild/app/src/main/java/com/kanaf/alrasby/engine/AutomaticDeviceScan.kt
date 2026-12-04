@@ -33,7 +33,8 @@ class AutomaticDeviceScan {
     )
     data class Progress(
         val attempted: Int, val applications: Int, val phase: String,
-        val appApks: Int = 0, val sharedFiles: Int = 0, val nativeAttempted: Int = 0
+        val appApks: Int = 0, val sharedFiles: Int = 0, val nativeAttempted: Int = 0,
+        val hashed: Int = 0, val nativeReturned: Int = 0, val nativeStage: String? = null
     )
     data class WorkerFailure(val stage: String?, val reason: String)
 
@@ -69,7 +70,7 @@ class AutomaticDeviceScan {
         private const val MAX_SHARED_FILES = 4000
         private const val MAX_DIRECTORIES = 1600
         private const val MAX_DEPTH = 12
-        private const val MAX_RUNTIME_MS = 8 * 60_000L
+        internal const val MAX_RUNTIME_MS = 8 * 60_000L
         private const val MAX_HASH_BYTES = 256L * 1024 * 1024
         private const val MAX_NATIVE_CHECKS = 100
         fun sharedStorageGranted(): Boolean = when {
@@ -156,6 +157,7 @@ class AutomaticDeviceScan {
         var hashed = 0
         var reusedChecks = 0
         var nativeChecked = 0
+        var nativeReturned = 0
         var nativeInstalledAttempts = 0
         var nativeSharedAttempts = 0
         val pending = ArrayList<NativeCandidate>(limits.nativeChecks)
@@ -185,6 +187,12 @@ class AutomaticDeviceScan {
         var notifiedPhase = "apps"
         var notifiedTime = SystemClock.elapsedRealtime()
 
+        fun emitProgress(phase: String, stage: String? = null) {
+            notifiedPhase = phase
+            progress(Progress(apkAttempted + sharedAttempted, packages.size, phase,
+                apkAttempted, sharedAttempted, nativeChecked, hashed, nativeReturned, stage))
+        }
+
         fun notifyProgress(phase: String) {
             val attempted = apkAttempted + sharedAttempted
             val now = SystemClock.elapsedRealtime()
@@ -193,7 +201,7 @@ class AutomaticDeviceScan {
                 notifiedAt = attempted
                 notifiedTime = now
                 notifiedPhase = phase
-                progress(Progress(attempted, packages.size, phase, apkAttempted, sharedAttempted, nativeChecked))
+                emitProgress(phase)
             }
         }
 
@@ -208,8 +216,7 @@ class AutomaticDeviceScan {
             val native = if (skip == null) {
                 nativeChecked++
                 if (candidate.installed) nativeInstalledAttempts++ else nativeSharedAttempts++
-                progress(Progress(apkAttempted + sharedAttempted, packages.size, "deep",
-                    apkAttempted, sharedAttempted, nativeChecked))
+                emitProgress("deep")
                 recovery.scan(stopped, observe = { report ->
                     if (recovery.failures > recordedFailures) {
                         recordedFailures = recovery.failures
@@ -219,7 +226,11 @@ class AutomaticDeviceScan {
                         failureReasons[detail] = (failureReasons[detail] ?: 0) + 1
                     }
                 }) { allowOfficial, allowYara ->
-                    NativeScannerBridge.scan(context, Uri.fromFile(file), allowOfficial, allowYara, stopped)
+                    NativeScannerBridge.scan(context, Uri.fromFile(file), allowOfficial, allowYara,
+                        onStage = { emitProgress("deep", it.name) }, cancelled = stopped)
+                }.also {
+                    nativeReturned++
+                    emitProgress("deep")
                 }
             } else null
             val clam = native?.clamav
@@ -353,8 +364,9 @@ class AutomaticDeviceScan {
             }
             if (candidate == null) countIssues(issues, RetryTarget(file, display, installedApp, isSplit))
             else pending.add(candidate)
-            if (retryTargets == null && !canReadShared && nativeChecked == 0 &&
-                pending.size == 4 && !stopped()) {
+            // Start with one file promptly, including on scans with shared storage or a retry.
+            // The existing allocation still reserves slots for later shared APKs.
+            if (nativeChecked == 0 && pending.size == 1 && !stopped()) {
                 pending.forEach { item ->
                     complete(item)
                     countIssues(item.issues, RetryTarget(item.file, item.display, item.installed, item.isSplit))
@@ -484,8 +496,7 @@ class AutomaticDeviceScan {
             }
         }
         if (pending.isNotEmpty() && !stopped()) notifyProgress("deep")
-        // Run stored APKs and ZIPs first within the existing allocation. The
-        // first pass covers both storage areas before any native work starts.
+        // Prioritize stored APKs and ZIPs for the rest of the reserved native checks.
         pending.sortedBy { candidate ->
             when {
                 candidate.installed -> 1

@@ -1,5 +1,8 @@
 package com.kanaf.alrasby
 
+import android.app.ActivityManager
+import android.os.PowerManager
+import android.os.SystemClock
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -8,6 +11,8 @@ import com.kanaf.alrasby.engine.AutomaticDeviceScan
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
+import kotlinx.coroutines.CoroutineScope
+import kotlin.coroutines.EmptyCoroutineContext
 
 /**
  * Actual Android package enumeration and bounded APK access, not a UI mock.
@@ -29,6 +34,57 @@ class AutomaticDeviceScanAndroidTest {
                 assertTrue(session.state.value.active || session.state.value.result != null)
                 session.stop()
             }
+            val deadline = SystemClock.elapsedRealtime() + 5_000
+            while (session.state.value.active && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(50)
+            assertFalse(session.state.value.active)
+        }
+    }
+
+    @Test fun foregroundScanContinuesAfterActivityClosesAndScreenSleeps() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val power = context.getSystemService(PowerManager::class.java)
+        val manager = context.getSystemService(ActivityManager::class.java)
+        val target = AutomaticDeviceScan.RetryTarget(java.io.File(context.applicationInfo.sourceDir),
+            context.packageName, installed = true, isSplit = false)
+        lateinit var session: DeviceScanSession
+        fun shell(command: String) = android.os.ParcelFileDescriptor.AutoCloseInputStream(
+            instrumentation.uiAutomation.executeShellCommand(command)
+        ).bufferedReader().use { it.readText() }
+        fun await(timeoutMs: Long, ready: () -> Boolean): Boolean {
+            val deadline = SystemClock.elapsedRealtime() + timeoutMs
+            while (!ready() && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(100)
+            return ready()
+        }
+
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    session = ViewModelProvider(activity)[DeviceScanSession::class.java]
+                    session.start(includeSharedStorage = false, retryTargets = listOf(target))
+                }
+                @Suppress("DEPRECATION")
+                val foreground = await(5_000) {
+                    manager.getRunningServices(50).any {
+                        it.service.className == DeviceScanService::class.java.name && it.foreground
+                    }
+                }
+                assertTrue("Scan has a foreground service", foreground)
+                shell("input keyevent KEYCODE_SLEEP")
+                assertTrue("Screen is off", await(5_000) { !power.isInteractive })
+                assertTrue("Scan still running when screen goes off", session.state.value.active)
+            }
+            assertTrue("Scan produced a report with the Activity closed",
+                await(200_000) { session.state.value.result?.isSuccess == true })
+            assertFalse("Screen stayed off through completion", power.isInteractive)
+            val report = session.state.value.result!!.getOrThrow()
+            assertEquals(1, report.appApksAttempted)
+            assertEquals(1, report.hashed)
+            assertEquals(1, report.nativeChecked)
+        } finally {
+            (context.applicationContext as KanafApplication).deviceScan.stop()
+            shell("input keyevent KEYCODE_WAKEUP")
+            shell("wm dismiss-keyguard")
         }
     }
 
@@ -38,16 +94,13 @@ class AutomaticDeviceScanAndroidTest {
         prefs.edit().clear().putInt("attempted", 1224).putString("phase", "files")
             .putString("build", "previous").commit()
         try {
-            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-                scenario.onActivity { activity ->
-                    val session = ViewModelProvider(activity)[DeviceScanSession::class.java]
-                    val interruption = checkNotNull(session.state.value.interruption)
-                    assertFalse(session.state.value.active)
-                    assertEquals(1224, interruption.attempted)
-                    assertTrue(interruption.description().en.contains("shared files"))
-                    assertTrue(interruption.description().en.contains("Build previous"))
-                }
-            }
+            val controller = DeviceScanController(context.applicationContext as KanafApplication)
+            controller.restoreInterruption(CoroutineScope(EmptyCoroutineContext))
+            val interruption = checkNotNull(controller.state.value.interruption)
+            assertFalse(controller.state.value.active)
+            assertEquals(1224, interruption.attempted)
+            assertTrue(interruption.description().en.contains("shared files"))
+            assertTrue(interruption.description().en.contains("Build previous"))
         } finally {
             prefs.edit().clear().commit()
         }

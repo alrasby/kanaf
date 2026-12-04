@@ -16,6 +16,11 @@ adb shell am instrument -w -r -e class "$tests" \
   "${test_app_id}.test/androidx.test.runner.AndroidJUnitRunner" | tee android-runtime.txt
 grep -Eq 'OK \(8 tests\)' android-runtime.txt
 ! grep -Eq 'FAILURES|INSTRUMENTATION_FAILED' android-runtime.txt
+adb shell am instrument -w -r -e class "$scan#foregroundScanContinuesAfterActivityClosesAndScreenSleeps" \
+  "${test_app_id}.test/androidx.test.runner.AndroidJUnitRunner" | tee -a android-runtime.txt
+tail -n 8 android-runtime.txt | grep -Eq 'OK \(1 test\)'
+! grep -Eq 'FAILURES|INSTRUMENTATION_FAILED' android-runtime.txt
+
 # The synthetic feed fixture needs a fresh install before share inspection bootstraps the live list.
 adb shell am instrument -w -r -e class "$scan#targetedRetryChecksOnlyItsSelectedInstalledApk,$scan#targetedRetryKeepsItemsBeyondTheCurrentBatch,com.kanaf.alrasby.SignedDomainFeedAndroidTest,com.kanaf.alrasby.CompletedDeviceChecksAndroidTest" \
   "${test_app_id}.test/androidx.test.runner.AndroidJUnitRunner" | tee -a android-runtime.txt

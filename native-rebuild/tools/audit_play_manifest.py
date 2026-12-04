@@ -18,6 +18,7 @@ expected_permissions = {
     "android.permission.INTERNET", "android.permission.ACCESS_NETWORK_STATE",
     "android.permission.POST_NOTIFICATIONS", "android.permission.QUERY_ALL_PACKAGES",
     "android.permission.FOREGROUND_SERVICE", "android.permission.FOREGROUND_SERVICE_SPECIAL_USE",
+    "android.permission.FOREGROUND_SERVICE_DATA_SYNC",
     "android.permission.WAKE_LOCK", "android.permission.RECEIVE_BOOT_COMPLETED",
     root.get("package") + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
 }
@@ -46,4 +47,8 @@ if (vpn.get(A + "permission") != "android.permission.BIND_VPN_SERVICE"
         or vpn.get(A + "foregroundServiceType") not in {"specialUse", "0x40000000", "1073741824"}
         or "malware and phishing protection" not in policy.get(A + "value", "")):
     raise SystemExit("Incorrect VPN binder or security-only foreground service declaration")
+scan = app.find("service[@{}name='com.kanaf.alrasby.DeviceScanService']".format(A))
+if (scan is None or scan.get(A + "exported") != "false"
+        or scan.get(A + "foregroundServiceType") not in {"dataSync", "0x1", "0x00000001", "1"}):
+    raise SystemExit("Incorrect foreground service declaration for local file processing")
 print("Play AAB manifest passed package, scoped-storage, minimum/target SDK and DNS-only VPN checks.")

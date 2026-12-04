@@ -11,6 +11,8 @@ import com.kanaf.alrasby.engine.ProtectionControl
 import com.kanaf.alrasby.engine.ProtectionHealth
 
 class KanafApplication : Application() {
+    internal val deviceScan by lazy { DeviceScanController(this) }
+
     override fun onCreate() {
         super.onCreate()
         val process = if (Build.VERSION.SDK_INT >= 28) Application.getProcessName() else {
