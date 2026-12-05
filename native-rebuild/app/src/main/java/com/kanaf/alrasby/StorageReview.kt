@@ -29,7 +29,7 @@ internal fun StorageReview(arabic: Boolean, busy: Boolean) {
     fun tr(ar: String, en: String) = if (arabic) ar else en
     fun size(bytes: Long) = Formatter.formatFileSize(context, bytes)
 
-    fun inspect(tree: Uri?, files: List<Uri>) {
+    fun inspect(tree: Uri?, files: List<Uri>, duplicates: Boolean = false) {
         if (active || (tree == null && files.isEmpty())) return
         active = true
         report = null
@@ -37,7 +37,7 @@ internal fun StorageReview(arabic: Boolean, busy: Boolean) {
         message = null
         scope.launch {
             try {
-                report = runInterruptible(Dispatchers.IO) { DeviceStorageReview.inspect(context, tree, files) }
+                report = runInterruptible(Dispatchers.IO) { DeviceStorageReview.inspect(context, tree, files, duplicates) }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -53,7 +53,12 @@ internal fun StorageReview(arabic: Boolean, busy: Boolean) {
     val filesPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { files ->
         inspect(null, files)
     }
-    val selected = report?.candidates.orEmpty().filter { it.uri in marked && it.canDelete }
+    val duplicatePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+        if (tree != null) inspect(tree, emptyList(), duplicates = true)
+    }
+    val groups = report?.duplicates.orEmpty()
+    val removable = report?.candidates.orEmpty() + groups.flatMap { it.copies }
+    val selected = removable.filter { it.uri in marked && it.canDelete }
     val selectedBytes = selected.sumOf { it.bytes }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -69,14 +74,26 @@ internal fun StorageReview(arabic: Boolean, busy: Boolean) {
             modifier = Modifier.fillMaxWidth().testTag("review_download_files")) {
             Text(tr("اختر ملفات من التنزيلات", "Choose files from Downloads"))
         }
+        OutlinedButton(onClick = { duplicatePicker.launch(null) }, enabled = !busy && !active,
+            modifier = Modifier.fillMaxWidth().testTag("find_duplicate_files")) {
+            Text(tr("البحث عن النسخ المتطابقة في مجلد", "Find exact duplicates in a folder"))
+        }
         if (active) LinearProgressIndicator(Modifier.fillMaxWidth())
         report?.let { result ->
-            Text(tr("العناصر التي روجعت ${result.reviewed} · المعروض ${result.candidates.size}",
-                "Items reviewed ${result.reviewed} · Shown ${result.candidates.size}"))
+            val shown = if (result.duplicateReview) result.duplicates.size else result.candidates.size
+            Text(if (result.duplicateReview) tr(
+                "مجموعات متطابقة: $shown · عناصر المجلد التي روجعت: ${result.reviewed}",
+                "Duplicate groups: $shown · Folder items reviewed: ${result.reviewed}")
+                else tr("العناصر التي روجعت ${result.reviewed} · المعروض $shown",
+                    "Items reviewed ${result.reviewed} · Shown $shown"))
             if (result.limited) Text(tr("هذه نتيجة جزئية. اختر مجلدًا أصغر لمراجعة المزيد.",
                 "Partial review. Select a smaller folder to inspect more items."),
                 style = MaterialTheme.typography.bodySmall)
-            if (result.candidates.isEmpty()) Text(tr("لا توجد ملفات مطابقة في العناصر التي روجعت.",
+            if (result.duplicateReview) Text(tr(
+                "المطابقة ببصمة المحتوى للملفات حتى 128 ميبيبايت. يحجز كنف نسخة واحدة في كل مجموعة.",
+                "Content hashes compare files up to 128 MiB. Kanaf reserves one copy in each group."),
+                style = MaterialTheme.typography.bodySmall)
+            if (shown == 0) Text(tr("لا توجد ملفات مطابقة في العناصر التي روجعت.",
                 "No matching files in the items reviewed."), style = MaterialTheme.typography.bodySmall)
             result.candidates.forEach { entry ->
                 key(entry.uri) {
@@ -92,9 +109,34 @@ internal fun StorageReview(arabic: Boolean, busy: Boolean) {
                                 DeviceStorageReview.Category.TEMPORARY -> tr("ملف مؤقت قديم", "Old temporary file")
                                 DeviceStorageReview.Category.UNFINISHED_DOWNLOAD -> tr("تنزيل غير مكتمل وقديم", "Old unfinished download")
                                 DeviceStorageReview.Category.LARGE -> tr("ملف كبير · راجعه قبل الحذف", "Large file · Review before deleting")
+                                DeviceStorageReview.Category.DUPLICATE -> tr("نسخة مطابقة", "Exact copy")
                             }
                             Text("$label · ${size(entry.bytes)}", style = MaterialTheme.typography.bodySmall)
                             if (!entry.canDelete) Text(tr("المراجعة فقط", "Review only"), style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+            }
+        }
+        groups.forEach { group ->
+            HorizontalDivider()
+            Text(tr("النسخة المحفوظة · ${group.keep.name.take(180)}",
+                "Keep · ${group.keep.name.take(180)}"),
+                style = MaterialTheme.typography.bodyMedium, maxLines = 2,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            group.copies.forEach { entry ->
+                key(entry.uri) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = entry.uri in marked, enabled = entry.canDelete && !busy && !active,
+                            onCheckedChange = { checked ->
+                                marked = if (checked) marked + entry.uri else marked - entry.uri
+                            })
+                        Column(Modifier.weight(1f)) {
+                            Text(entry.name.take(180), maxLines = 2,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            Text(size(entry.bytes), style = MaterialTheme.typography.bodySmall)
+                            if (!entry.canDelete) Text(tr("المراجعة فقط", "Review only"),
+                                style = MaterialTheme.typography.labelSmall)
                         }
                     }
                 }
@@ -121,11 +163,20 @@ internal fun StorageReview(arabic: Boolean, busy: Boolean) {
                 scope.launch {
                     try {
                         val outcome = runInterruptible(Dispatchers.IO) {
-                            DeviceStorageReview.deleteSelected(context, selected)
+                            if (groups.isEmpty()) DeviceStorageReview.deleteSelected(context, selected)
+                            else DeviceStorageReview.deleteCopies(context, groups, selected.mapTo(hashSetOf()) { it.uri })
                         }
                         val removedUris = outcome.removed.map { it.uri }.toSet()
                         val cleared = size(outcome.removed.sumOf { it.bytes })
-                        report = report?.let { it.copy(candidates = it.candidates.filterNot { entry -> entry.uri in removedUris }) }
+                        report = report?.let { previous ->
+                            previous.copy(
+                                candidates = previous.candidates.filterNot { it.uri in removedUris },
+                                duplicates = previous.duplicates.mapNotNull { group ->
+                                    val left = group.copies.filterNot { it.uri in removedUris }
+                                    group.copy(copies = left).takeIf { left.isNotEmpty() }
+                                }
+                            )
+                        }
                         marked = emptySet()
                         message = KanafMessage(
                             "حُذف ${outcome.removed.size} ملف بحجم $cleared · تعذّر حذف ${outcome.remaining.size}",

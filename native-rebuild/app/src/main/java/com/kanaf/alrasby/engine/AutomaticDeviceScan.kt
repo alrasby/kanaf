@@ -4,6 +4,7 @@ import com.kanaf.alrasby.BuildConfig
 
 import android.content.Context
 import android.content.pm.PackageManager
+import android.content.pm.ApplicationInfo
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -82,6 +83,9 @@ class AutomaticDeviceScan {
         }
     }
 
+    private fun preferredApp(flags: Int): Boolean =
+        flags and ApplicationInfo.FLAG_SYSTEM == 0 || flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP != 0
+
     /** Injectable limits for emulator QA; never exceed production ceilings. */
     data class Limits(
         val apkFiles: Int = MAX_APK_FILES,
@@ -124,7 +128,11 @@ class AutomaticDeviceScan {
                     PackageManager.ApplicationInfoFlags.of(0L))
             } else packageManager.getInstalledApplications(0)
         }.getOrNull()
-        val packages = applications.orEmpty().sortedBy { it.packageName }
+        // Spend the initial content-scan budget on user-installed/updated apps.
+        // The deep scan also reaches factory packages within the visible scope.
+        val packages = applications.orEmpty()
+            .filter { retryTargets != null || !quickScan || preferredApp(it.flags) }
+            .sortedWith(compareBy<ApplicationInfo> { !preferredApp(it.flags) }.thenBy { it.packageName })
         progress(Progress(0, packages.size, "apps"))
         val signatures = SignatureRepository(context).loadScanSignatures()
         val cache = signatures?.let {

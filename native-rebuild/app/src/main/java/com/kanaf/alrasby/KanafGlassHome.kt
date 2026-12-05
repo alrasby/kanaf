@@ -963,13 +963,17 @@ fun KanafGlassHome(
                         Text(tr("خيارات الفحص والأذونات", "Scan options & permissions"),
                             color = ink, style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold)
-                        Text(if (BuildConfig.KANAF_PLAY_DNS_SECURITY_ONLY) tr(
-                            "يفحص كنف التطبيقات من الرئيسية. لفحص ملفاتك، اختر ملفًا أو مجلدًا أدناه.",
-                            "Kanaf scans apps from Home. To scan your files, select a file or folder below."
-                        ) else tr(
-                            "فحص التطبيقات يبدأ من الرئيسية دون اختيار أي ملف. إذن الملفات المشتركة يوسّع النطاق؛ ولا يتيح قراءة بيانات التطبيقات الخاصة.",
-                            "Installed-app scanning starts from Home without a file picker. Shared-files permission expands coverage but cannot access private app data."
-                        ), color = secondary, style = supportingDescriptionStyle)
+                        Button(onClick = { onDeviceScan(false); page = 0 }, enabled = !busy,
+                            modifier = Modifier.fillMaxWidth().testTag("quick_scan_option")) {
+                            Text(tr("فحص سريع للتطبيقات المثبّتة والمحدّثة", "Quick scan of installed and updated apps"))
+                        }
+                        OutlinedButton(onClick = { onDeviceScan(true); page = 0 }, enabled = !busy,
+                            modifier = Modifier.fillMaxWidth().testTag("deep_scan_option")) {
+                            Text(tr("فحص معمّق لجميع التطبيقات المتاحة", "Deep scan of all accessible apps"))
+                        }
+                        Text(tr("لملف أو مجلد محدد، استخدم الفحص المخصص.",
+                            "Use a custom scan for a specific file or folder."),
+                            color = secondary, style = supportingDescriptionStyle)
                         if (!BuildConfig.KANAF_PLAY_DNS_SECURITY_ONLY) {
                             OutlinedButton(onClick = onRequestSharedStorage,
                                 modifier = Modifier.fillMaxWidth().testTag("request_storage_scan_access")) {
@@ -1677,6 +1681,9 @@ fun KanafGlassHome(
                     }
                 }
                 if (page == 8) {
+                    GlassPanel(card, stroke) {
+                        ConnectionReview(arabic = arabic, ink = ink, secondary = secondary)
+                    }
                     GlassPanel(card, stroke) {
                         Text(tr("حالة الحماية", "Protection health"), color = ink, modifier = Modifier.testTag("protection_health_title"),
                             style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)

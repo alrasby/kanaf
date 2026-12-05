@@ -58,6 +58,7 @@ class KanafUiNavigationTest {
         rule.onNodeWithTag("open_storage_cleanup").performScrollTo().performClick()
         rule.onNodeWithTag("review_device_folder").assertExists()
         rule.onNodeWithTag("review_download_files").assertExists()
+        rule.onNodeWithTag("find_duplicate_files").assertExists()
         rule.onNodeWithTag("review_scan_cache").performScrollTo().assertExists()
         rule.onNodeWithTag("open_android_storage").assertExists()
         rule.onNodeWithTag("scan_cache_size").assertDoesNotExist()
@@ -184,10 +185,18 @@ class KanafUiNavigationTest {
         }
     }
 
+    @Test fun connectionReviewShowsAnAndroidStatus() {
+        rule.onNodeWithTag("nav_protection").performScrollTo().performClick()
+        rule.onNodeWithTag("review_current_connection").performScrollTo().performClick()
+        rule.onNodeWithTag("connection_review_result").assertExists()
+    }
+
     @Test fun advancedScanToolsMovedAwayFromHome() {
         rule.onNodeWithTag("home_native_engines_test").assertDoesNotExist()
         rule.onNodeWithTag("open_scan_tools").assertDoesNotExist()
         rule.onNodeWithTag("nav_scan").performClick()
+        rule.onNodeWithTag("quick_scan_option").assertExists()
+        rule.onNodeWithTag("deep_scan_option").assertExists()
         rule.onNodeWithTag("home_native_engines_test").assertExists()
         rule.onNodeWithTag("manual_file_scan").assertExists()
         if (BuildConfig.KANAF_PLAY_DNS_SECURITY_ONLY) {

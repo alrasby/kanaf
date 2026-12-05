@@ -62,8 +62,8 @@ internal fun AutomaticDeviceScan.Report.summary(arabic: Boolean): String = build
     appendLine(if (arabic) "اكتمل فحص $completed من $attempted ملفًا · فحص غير مكتمل: $incomplete"
         else "$completed of $attempted files fully inspected · Incomplete: $incomplete")
     if (quickScan) appendLine(if (arabic)
-        "بصمات محسوبة: $hashed · محاولات الفحص المحلي: $nativeChecked. القاعدة الرسمية ضمن الفحص المعمّق."
-        else "Hashes calculated: $hashed · Local engine attempts: $nativeChecked. Deep scan uses the official database.")
+        "تطبيقات المستخدم وتحديثات النظام المتاحة · بصمات: $hashed · محاولات محلية: $nativeChecked. القاعدة الرسمية ضمن الفحص المعمّق."
+        else "Visible user apps and updated system apps · Hashes: $hashed · Local engine attempts: $nativeChecked. Deep scan uses the official database.")
     if (matches > 0 || structuralWarnings > 0) {
         appendLine(if (arabic) "تطابقات تهديد: $matches · تحذيرات بنيوية: $structuralWarnings"
             else "Threat matches: $matches · Archive warnings: $structuralWarnings")
