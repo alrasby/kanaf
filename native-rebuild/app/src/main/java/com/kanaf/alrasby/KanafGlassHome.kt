@@ -1256,6 +1256,7 @@ internal fun KanafGlassHome(
                     }
                 }
                 if (page == 3) {
+                    GlassPanel(card, stroke) { StabilityDiagnosticsCard(arabic) }
                     GlassPanel(card, stroke) {
                         Text(tr("محركات الكشف", "Detection engines"), color = ink,
                             style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)

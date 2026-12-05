@@ -39,6 +39,7 @@ object NativeScannerBridge {
     )
 
     private external fun clamOfficialScanNative(path: String, database: String, temporary: String): String
+    private external fun releaseOfficialClamNative()
     private external fun clamScanNative(path: String, database: String, exactFileOnly: Boolean = false): String
     // Only a debug-only comparison on the generated EICAR fixture; never a verdict.
     private external fun clamDefaultMatcherDiagnosticNative(path: String, database: String): String
@@ -123,8 +124,11 @@ object NativeScannerBridge {
         val database = try {
             OfficialClamDatabase.prepare(context)
         } catch (failure: IllegalStateException) {
-            return incomplete(if (failure.message == "clamav-official-device-memory")
-                "clamav-official-device-memory" else "clamav-official-assets-unavailable")
+            if (failure.message == "clamav-official-device-memory") {
+                releaseOfficialClamNative()
+                return incomplete("clamav-official-device-memory")
+            }
+            return incomplete("clamav-official-assets-unavailable")
         } catch (_: Exception) {
             return incomplete("clamav-official-assets-unavailable")
         }

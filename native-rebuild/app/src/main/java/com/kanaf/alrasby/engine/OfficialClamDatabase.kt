@@ -33,17 +33,15 @@ internal object OfficialClamDatabase {
 
     fun prepare(context: Context): File {
         check(bundled)
-        staged?.let { return it }
         val memory = ActivityManager.MemoryInfo()
         val manager = context.getSystemService(ActivityManager::class.java)
         manager.getMemoryInfo(memory)
-        // CI sampled about 1.05 GiB PSS for the scanner under official rules.
-        // Leave headroom for the UI, the input, and the operating system at initialization.
-        check(!manager.isLowRamDevice && !memory.lowMemory &&
-            memory.totalMem >= 3L * 1024 * 1024 * 1024 &&
-            memory.availMem >= 1536L * 1024 * 1024) {
+        check(memoryAllowsOfficial(manager.isLowRamDevice, memory.lowMemory, memory.totalMem,
+            memory.availMem, memory.threshold, staged != null)) {
+            staged = null
             "clamav-official-device-memory"
         }
+        staged?.let { return it }
         val root = File(context.noBackupFilesDir, "official-clamav")
         check(root.isDirectory || root.mkdirs())
         val folder = File(root, digests.joinToString("-") { it.take(16) })
@@ -65,5 +63,14 @@ internal object OfficialClamDatabase {
         root.listFiles()?.filter { it.isDirectory && it != folder }?.forEach { it.deleteRecursively() }
         staged = folder
         return folder
+    }
+
+    // On a warm scan the database is already resident. Preserve headroom above Android's
+    // low-memory threshold without requiring a second database's worth of free memory.
+    internal fun memoryAllowsOfficial(lowRamDevice: Boolean, lowMemory: Boolean, total: Long,
+                                      available: Long, threshold: Long, warm: Boolean): Boolean {
+        val mib = 1024L * 1024
+        val reserve = if (warm) threshold + 256 * mib else maxOf(1536 * mib, threshold + 256 * mib)
+        return !lowRamDevice && !lowMemory && total >= 3072 * mib && available >= reserve
     }
 }

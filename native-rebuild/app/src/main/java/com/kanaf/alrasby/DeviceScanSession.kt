@@ -146,6 +146,7 @@ internal class DeviceScanController(private val application: Application) {
                 var lastSaved = 0
                 var phase = "inventory"
                 var nativeStage: String? = null
+                var savedOfficialStage = false
                 val report = runInterruptible {
                     AutomaticDeviceScan().run(application, includeSharedStorage,
                         retryTargets = retryTargets,
@@ -158,9 +159,12 @@ internal class DeviceScanController(private val application: Application) {
                             if (running === request && progress.phase != "done" &&
                                 (progress.attempted - lastSaved >= 48 || progress.phase != phase ||
                                     progress.nativeStage != nativeStage)) {
-                                checkpoint.edit().putInt("attempted", progress.attempted)
+                                val save = checkpoint.edit().putInt("attempted", progress.attempted)
                                     .putString("phase", progress.phase)
-                                    .putString("native_stage", progress.nativeStage).apply()
+                                    .putString("native_stage", progress.nativeStage)
+                                if (!savedOfficialStage && progress.nativeStage == "CLAMAV_OFFICIAL") {
+                                    savedOfficialStage = save.commit()
+                                } else save.apply()
                                 lastSaved = progress.attempted
                                 phase = progress.phase
                                 nativeStage = progress.nativeStage

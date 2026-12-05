@@ -209,9 +209,12 @@ std::string clamScan(const char* file, const char* database, bool useDefaultMatc
 // for that process lifetime so an inventory scan does not compile it per file.
 class OfficialClamEngine {
 public:
-    ~OfficialClamEngine() {
-        if (engine_) release_(engine_);
-        if (library_) dlclose(library_);
+    ~OfficialClamEngine() { reset(); }
+
+    void reset() {
+        freeResources();
+        initialized_ = false;
+        error_ = nullptr;
     }
 
     std::string scan(const char* file, const char* directory, const char* temp) {
@@ -222,6 +225,7 @@ public:
             const auto began = std::chrono::steady_clock::now();
 #endif
             error_ = initialize(directory, temp);
+            if (error_) freeResources();
 #ifndef NDEBUG
             auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                 std::chrono::steady_clock::now() - began).count();
@@ -267,6 +271,13 @@ public:
     }
 
 private:
+    void freeResources() {
+        if (engine_) release_(engine_);
+        if (library_) dlclose(library_);
+        engine_ = nullptr;
+        library_ = nullptr;
+    }
+
     const char* initialize(const char* directory, const char* temp) {
         library_ = dlopen("libclamav.so", RTLD_NOW | RTLD_LOCAL);
         if (!library_) return "clamav-official-library-unavailable";
@@ -330,6 +341,11 @@ private:
     bool initialized_ = false;
     const char* error_ = nullptr;
 };
+
+OfficialClamEngine& officialClamEngine() {
+    static OfficialClamEngine engine;
+    return engine;
+}
 
 struct YaraMatch {
     kanaf::YaraMatchState state;
@@ -427,8 +443,12 @@ Java_com_kanaf_alrasby_engine_NativeScannerBridge_clamOfficialScanNative(
     UtfChars file(env, filePath);
     UtfChars database(env, databasePath);
     UtfChars temp(env, temporaryDirectory);
-    static OfficialClamEngine official;
-    return result(env, official.scan(file.get(), database.get(), temp.get()));
+    return result(env, officialClamEngine().scan(file.get(), database.get(), temp.get()));
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_kanaf_alrasby_engine_NativeScannerBridge_releaseOfficialClamNative(JNIEnv*, jobject) {
+    officialClamEngine().reset();
 }
 
 extern "C" JNIEXPORT jstring JNICALL

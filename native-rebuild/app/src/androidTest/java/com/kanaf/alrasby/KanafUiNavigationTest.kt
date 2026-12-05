@@ -128,6 +128,7 @@ class KanafUiNavigationTest {
         }
         rule.onNodeWithTag("retry_incomplete_device_scan").assertDoesNotExist()
         rule.onNodeWithTag("nav_engines").performScrollTo().performClick()
+        rule.onNodeWithTag("stability_diagnostics").performScrollTo().assertExists()
         rule.onNodeWithTag("engine_latest_scan").performScrollTo().assertExists()
         rule.onNodeWithTag("engine_screen_self_test").performScrollTo().assertExists()
     }
