@@ -216,14 +216,20 @@ private fun KanafScreen(
     }
     var deviceScanStatus by remember { mutableStateOf(KanafMessage.EMPTY) }
     val autoScanProgress = deviceScanState.progress?.let { progress ->
+        val firstLocal = if (progress.initialLocalCheckReturned) localized(
+            " · انتهت المحاولة المحلية الأولى", " · Initial local check returned") else ""
         when (progress.phase) {
             "inventory" -> localized("جارٍ حصر التطبيقات…", "Listing installed apps…")
             "apps" -> localized(
-                "جارٍ حساب بصمات التطبيقات · حزم APK التي بدأت معالجتها: ${progress.appApks} · البصمات المكتملة: ${progress.hashed}",
-                "Hashing installed apps · APKs started: ${progress.appApks} · Hashes completed: ${progress.hashed}")
+                "جارٍ حساب بصمات التطبيقات · حزم APK التي بدأت معالجتها: ${progress.appApks} · البصمات المكتملة: ${progress.hashed}$firstLocal",
+                "Hashing installed apps · APKs started: ${progress.appApks} · Hashes completed: ${progress.hashed}$firstLocal")
             "files" -> localized(
                 "جارٍ حساب بصمات الملفات المشتركة · الملفات التي بدأت معالجتها: ${progress.sharedFiles} · إجمالي البصمات: ${progress.hashed}",
                 "Hashing shared files · Files started: ${progress.sharedFiles} · Total hashes: ${progress.hashed}")
+            "quick" -> if (progress.initialLocalCheckReturned) localized(
+                "انتهت المحاولة الأولى بالمحركات المحلية · متابعة حساب البصمات",
+                "Initial local engine check returned · Continuing with hashes")
+            else localized("جارٍ فحص أول ملف بالقواعد المحلية…", "Checking the first file with local rules…")
             "deep" -> {
                 val stage = progress.nativeStage?.let {
                     com.kanaf.alrasby.engine.ScanEvidenceText.workerStage(it, arabic)
@@ -1389,6 +1395,20 @@ private fun KanafScreen(
             ?.takeIf { it.isNotEmpty() }?.let { targets ->
                 { if (!busy) deviceScan.start(sharedStorageAccess, targets) }
             },
+        onResumeDeviceScan = { if (!busy) deviceScan.resume() },
+        onOpenScanBatterySettings = {
+            runCatching {
+                activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.fromParts("package", activity.packageName, null)))
+            }
+        },
+        scanInterrupted = deviceScanState.interruption != null,
+        lastEngineCounts = deviceScanState.result?.getOrNull()?.let { scan ->
+            localized(
+                "ClamAV المحلي ${scan.localClamavCompleted} · القاعدة الرسمية ${scan.officialClamavCompleted} · YARA-X ${scan.yaraCompleted}",
+                "Local ClamAV ${scan.localClamavCompleted} · Official ClamAV ${scan.officialClamavCompleted} · YARA-X ${scan.yaraCompleted}"
+            )
+        },
         canResumeDeviceScan = deviceScanState.interruption?.canResume == true ||
             deviceScanState.result?.getOrNull()?.let {
                 !it.targetedRetry && it.stopReason == AutomaticDeviceScan.StopReason.TIME_LIMIT

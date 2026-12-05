@@ -142,6 +142,22 @@ class AutomaticDeviceScanAndroidTest {
         assertEquals(0, cancelled.appApksAttempted)
     }
 
+    @Test fun screenOffPolicyCompletesLocalChecksAndReportsDeferredOfficialRules() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val target = AutomaticDeviceScan.RetryTarget(java.io.File(context.applicationInfo.sourceDir),
+            context.packageName, installed = true, isSplit = false)
+        val updates = mutableListOf<AutomaticDeviceScan.Progress>()
+        val report = AutomaticDeviceScan().run(context, includeSharedStorage = false,
+            retryTargets = listOf(target), progress = updates::add, screenInteractive = { false })
+
+        assertEquals(1, report.nativeChecked)
+        assertEquals(1, report.localClamavCompleted)
+        assertEquals(0, report.officialClamavCompleted)
+        assertEquals(1, report.incompleteReasons["clamav-official-deferred-screen-off"])
+        assertEquals(listOf(target), report.retryTargets)
+        assertFalse(updates.any { it.nativeStage == "CLAMAV_OFFICIAL" })
+    }
+
     @Test fun targetedRetryKeepsItemsBeyondTheCurrentBatch() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val missing = List(100) { index ->

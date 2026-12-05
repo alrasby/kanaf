@@ -124,6 +124,10 @@ fun KanafGlassHome(
     pendingDeviceScanItems: Int,
     onDeviceScan: () -> Unit,
     canResumeDeviceScan: Boolean,
+    onResumeDeviceScan: () -> Unit,
+    onOpenScanBatterySettings: () -> Unit,
+    scanInterrupted: Boolean,
+    lastEngineCounts: String?,
     onShareDetectionReport: (() -> Unit)?,
     onScanChosenFolder: () -> Unit,
     fileScanSummary: String,
@@ -527,9 +531,14 @@ fun KanafGlassHome(
                                 }
                             }
                             if (canResumeDeviceScan) {
-                                OutlinedButton(onClick = onDeviceScan, enabled = !busy,
+                                OutlinedButton(onClick = onResumeDeviceScan, enabled = !busy,
                                     modifier = Modifier.fillMaxWidth()) {
                                     Text(tr("استئناف فحص الجهاز", "Resume device scan"))
+                                }
+                            }
+                            if (scanInterrupted) {
+                                TextButton(onClick = onOpenScanBatterySettings, enabled = !busy) {
+                                    Text(tr("فتح إعدادات كنف لمراجعة البطارية", "Open Kanaf settings to review battery use"))
                                 }
                             }
                             if (detailsOpen || deviceScanSummary.isBlank()) {
@@ -1119,6 +1128,22 @@ fun KanafGlassHome(
                     GlassPanel(card, stroke) {
                         Text(tr("محركات الكشف", "Detection engines"), color = ink,
                             style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text(tr("عدد الفحوص المكتملة في آخر محاولة", "Completed checks in the latest scan"),
+                            color = ink, style = MaterialTheme.typography.titleSmall)
+                        Text(lastEngineCounts ?: tr("ستظهر الأعداد بعد أول فحص في هذه الجلسة.",
+                            "Counts will appear after the first scan in this session."),
+                            color = secondary, style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.testTag("engine_latest_scan"))
+                        if (autoScanProgress.isNotBlank()) {
+                            Text(autoScanProgress, color = secondary, style = MaterialTheme.typography.bodySmall)
+                        }
+                        OutlinedButton(onClick = onTestEngines, enabled = !busy,
+                            modifier = Modifier.fillMaxWidth().testTag("engine_screen_self_test")) {
+                            Text(tr("اختبار تشغيل المحركين", "Run both engine self-tests"))
+                        }
+                        if (selfTestStatus.isNotBlank()) {
+                            Text(selfTestStatus, color = secondary, style = MaterialTheme.typography.bodySmall)
+                        }
                         Spacer(Modifier.height(10.dp))
                         Text("ClamAV 1.4.7", color = if (dark) Aqua else Teal,
                             style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)

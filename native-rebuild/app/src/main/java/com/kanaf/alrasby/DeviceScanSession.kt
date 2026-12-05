@@ -7,6 +7,7 @@ import android.content.Intent
 import androidx.core.content.ContextCompat
 import android.os.Build
 import android.os.Process
+import android.os.PowerManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.kanaf.alrasby.engine.AutomaticDeviceScan
@@ -32,6 +33,7 @@ internal class DeviceScanSession(application: Application) : AndroidViewModel(ap
     fun start(includeSharedStorage: Boolean, retryTargets: List<AutomaticDeviceScan.RetryTarget>? = null) =
         controller.start(includeSharedStorage, retryTargets)
 
+    fun resume() = controller.resume()
     fun stop() = controller.stop()
 }
 
@@ -45,7 +47,7 @@ internal class DeviceScanController(private val application: Application) {
 
     data class Interruption(
         val attempted: Int, val phase: String, val build: String?, val exitReason: Int? = null,
-        val canResume: Boolean = true
+        val canResume: Boolean = true, val nativeStage: String? = null
     )
 
     private val checkpoint = application.getSharedPreferences("device_scan_checkpoint", 0)
@@ -57,14 +59,16 @@ internal class DeviceScanController(private val application: Application) {
 
     data class Request(
         val includeSharedStorage: Boolean,
-        val retryTargets: List<AutomaticDeviceScan.RetryTarget>?
+        val retryTargets: List<AutomaticDeviceScan.RetryTarget>?,
+        val deferOfficial: Boolean
     )
 
     fun restoreInterruption(scope: CoroutineScope) {
         if (current.value.active || current.value.result != null) return
         val previous = checkpoint.getInt("attempted", -1).takeIf { it >= 0 }?.let {
             Interruption(it, checkpoint.getString("phase", "").orEmpty(),
-                checkpoint.getString("build", null), canResume = !checkpoint.getBoolean("targeted", false))
+                checkpoint.getString("build", null), canResume = !checkpoint.getBoolean("targeted", false),
+                nativeStage = checkpoint.getString("native_stage", null))
         }
         current.value = State(interruption = previous)
         if (previous != null && Build.VERSION.SDK_INT >= 30) {
@@ -89,11 +93,19 @@ internal class DeviceScanController(private val application: Application) {
         }
     }
 
-    fun start(includeSharedStorage: Boolean, retryTargets: List<AutomaticDeviceScan.RetryTarget>?) {
+    fun resume() {
+        val sameScope = checkpoint.getBoolean("shared", false)
+        val stage = current.value.interruption?.nativeStage ?: checkpoint.getString("native_stage", null)
+        start(sameScope, retryTargets = null,
+            deferOfficial = stage == "CLAMAV_OFFICIAL" || checkpoint.getBoolean("defer_official", false))
+    }
+
+    fun start(includeSharedStorage: Boolean, retryTargets: List<AutomaticDeviceScan.RetryTarget>?,
+              deferOfficial: Boolean = false) {
         if (current.value.active) return
         cancellation.set(false)
         val previous = current.value
-        pending = Request(includeSharedStorage, retryTargets)
+        pending = Request(includeSharedStorage, retryTargets, deferOfficial)
         current.value = State(active = true, progress = AutomaticDeviceScan.Progress(0, 0, "inventory"))
         try {
             ContextCompat.startForegroundService(application, Intent(application, DeviceScanService::class.java))
@@ -114,27 +126,38 @@ internal class DeviceScanController(private val application: Application) {
     }
 
     suspend fun run(request: Request) {
-        val (includeSharedStorage, retryTargets) = request
+        val (includeSharedStorage, retryTargets, deferOfficial) = request
+        val power = application.getSystemService(PowerManager::class.java)
         var lastProgress = AutomaticDeviceScan.Progress(0, 0, "inventory")
         val result = withContext(Dispatchers.IO) {
             try {
                 checkpoint.edit().putInt("attempted", 0).putInt("pid", Process.myPid())
                     .putLong("started", System.currentTimeMillis()).putString("phase", "inventory")
                     .putString("build", BuildConfig.KANAF_BUILD_REVISION)
-                    .putBoolean("targeted", retryTargets != null).commit()
+                    .putBoolean("targeted", retryTargets != null)
+                    .putBoolean("shared", includeSharedStorage)
+                    .putBoolean("defer_official", deferOfficial)
+                    .remove("native_stage").commit()
                 var lastSaved = 0
                 var phase = "inventory"
+                var nativeStage: String? = null
                 val report = runInterruptible {
                     AutomaticDeviceScan().run(application, includeSharedStorage,
                         retryTargets = retryTargets,
+                        screenInteractive = { power.isInteractive },
+                        deferOfficialOnResume = deferOfficial,
                         cancelled = cancellation::get, progress = { progress ->
                             if (progress.phase != "done") lastProgress = progress
                             current.update { if (running === request) it.copy(progress = progress) else it }
-                            if (running === request && (progress.attempted - lastSaved >= 48 || progress.phase != phase)) {
+                            if (running === request && progress.phase != "done" &&
+                                (progress.attempted - lastSaved >= 48 || progress.phase != phase ||
+                                    progress.nativeStage != nativeStage)) {
                                 checkpoint.edit().putInt("attempted", progress.attempted)
-                                    .putString("phase", progress.phase).commit()
+                                    .putString("phase", progress.phase)
+                                    .putString("native_stage", progress.nativeStage).apply()
                                 lastSaved = progress.attempted
                                 phase = progress.phase
+                                nativeStage = progress.nativeStage
                             }
                         })
                 }
@@ -157,7 +180,8 @@ internal class DeviceScanController(private val application: Application) {
         running = null
         val interrupted = result.isFailure && retryTargets == null
         current.value = State(result = result, interruption = if (interrupted) {
-            Interruption(lastProgress.attempted, lastProgress.phase, BuildConfig.KANAF_BUILD_REVISION)
+            Interruption(lastProgress.attempted, lastProgress.phase, BuildConfig.KANAF_BUILD_REVISION,
+                nativeStage = lastProgress.nativeStage)
         } else null)
     }
 
@@ -171,7 +195,8 @@ internal class DeviceScanController(private val application: Application) {
         if (!state.active) return
         val progress = state.progress
         current.value = State(interruption = Interruption(
-            progress?.attempted ?: 0, progress?.phase ?: "inventory", BuildConfig.KANAF_BUILD_REVISION))
+            progress?.attempted ?: 0, progress?.phase ?: "inventory", BuildConfig.KANAF_BUILD_REVISION,
+            canResume = !checkpoint.getBoolean("targeted", false), nativeStage = progress?.nativeStage))
     }
 }
 
@@ -180,7 +205,9 @@ internal fun DeviceScanController.Interruption.description(): KanafMessage {
         "inventory" -> "حصر التطبيقات"
         "apps" -> "التطبيقات المثبتة"
         "files" -> "الملفات المشتركة"
-        "deep" -> "الفحص المعمّق"
+        "quick" -> "الفحص المحلي الأولي"
+        "deep" -> nativeStage?.let { com.kanaf.alrasby.engine.ScanEvidenceText.workerStage(it, true) }
+            ?: "الفحص المعمّق"
         "done" -> "حفظ النتيجة"
         else -> "غير معروفة"
     }
@@ -188,7 +215,9 @@ internal fun DeviceScanController.Interruption.description(): KanafMessage {
         "inventory" -> "listing installed apps"
         "apps" -> "installed apps"
         "files" -> "shared files"
-        "deep" -> "deep inspection"
+        "quick" -> "initial local inspection"
+        "deep" -> nativeStage?.let { com.kanaf.alrasby.engine.ScanEvidenceText.workerStage(it, false) }
+            ?: "deep inspection"
         "done" -> "saving the result"
         else -> "unknown"
     }

@@ -34,7 +34,8 @@ class AutomaticDeviceScan {
     data class Progress(
         val attempted: Int, val applications: Int, val phase: String,
         val appApks: Int = 0, val sharedFiles: Int = 0, val nativeAttempted: Int = 0,
-        val hashed: Int = 0, val nativeReturned: Int = 0, val nativeStage: String? = null
+        val hashed: Int = 0, val nativeReturned: Int = 0, val nativeStage: String? = null,
+        val initialLocalCheckReturned: Boolean = false
     )
     data class WorkerFailure(val stage: String?, val reason: String)
 
@@ -103,7 +104,9 @@ class AutomaticDeviceScan {
         cancelled: () -> Boolean = { false },
         progress: (Progress) -> Unit = {},
         limits: Limits = Limits(),
-        retryTargets: List<RetryTarget>? = null
+        retryTargets: List<RetryTarget>? = null,
+        screenInteractive: () -> Boolean = { true },
+        deferOfficialOnResume: Boolean = false
     ): Report {
         val start = SystemClock.elapsedRealtime()
         fun stopped() = cancelled() || Thread.currentThread().isInterrupted ||
@@ -127,7 +130,8 @@ class AutomaticDeviceScan {
         }
         try {
             return inspect(context, canReadShared, packages, applications != null, signatures, cache,
-                start, cancelled, ::stopped, progress, limits, retryTargets)
+                start, cancelled, ::stopped, progress, limits, retryTargets, screenInteractive,
+                deferOfficialOnResume)
         } finally {
             runCatching { cache?.close() }
         }
@@ -145,7 +149,9 @@ class AutomaticDeviceScan {
         stopped: () -> Boolean,
         progress: (Progress) -> Unit,
         limits: Limits,
-        retryTargets: List<RetryTarget>?
+        retryTargets: List<RetryTarget>?,
+        screenInteractive: () -> Boolean,
+        deferOfficialOnResume: Boolean
     ): Report {
         val allocation = NativeScanAllocation(limits.nativeChecks, canReadShared)
         val hashEngine = HashSignatureEngine(signatures,
@@ -158,6 +164,7 @@ class AutomaticDeviceScan {
         var reusedChecks = 0
         var nativeChecked = 0
         var nativeReturned = 0
+        var initialLocalReport: Pair<File, NativeScannerBridge.Report>? = null
         var nativeInstalledAttempts = 0
         var nativeSharedAttempts = 0
         val pending = ArrayList<NativeCandidate>(limits.nativeChecks)
@@ -190,7 +197,8 @@ class AutomaticDeviceScan {
         fun emitProgress(phase: String, stage: String? = null) {
             notifiedPhase = phase
             progress(Progress(apkAttempted + sharedAttempted, packages.size, phase,
-                apkAttempted, sharedAttempted, nativeChecked, hashed, nativeReturned, stage))
+                apkAttempted, sharedAttempted, nativeChecked, hashed, nativeReturned, stage,
+                initialLocalReport != null))
         }
 
         fun notifyProgress(phase: String) {
@@ -217,6 +225,12 @@ class AutomaticDeviceScan {
                 nativeChecked++
                 if (candidate.installed) nativeInstalledAttempts++ else nativeSharedAttempts++
                 emitProgress("deep")
+                val deferredOfficialReason = when {
+                    !OfficialClamDatabase.bundled -> null
+                    deferOfficialOnResume -> "clamav-official-deferred-on-resume"
+                    !screenInteractive() -> "clamav-official-deferred-screen-off"
+                    else -> null
+                }
                 recovery.scan(stopped, observe = { report ->
                     if (recovery.failures > recordedFailures) {
                         recordedFailures = recovery.failures
@@ -226,8 +240,30 @@ class AutomaticDeviceScan {
                         failureReasons[detail] = (failureReasons[detail] ?: 0) + 1
                     }
                 }) { allowOfficial, allowYara ->
-                    NativeScannerBridge.scan(context, Uri.fromFile(file), allowOfficial, allowYara,
+                    val cachedLocal = initialLocalReport?.takeIf {
+                        it.first == file && (it.second.localClamavSha256 != null ||
+                            it.second.yaraX !is AntivirusEngine.Verdict.Incomplete)
+                    }?.second
+                    fun scanLocal() = if (allowYara && cachedLocal != null) cachedLocal
+                    else NativeScannerBridge.scan(context, Uri.fromFile(file), allowOfficial = false, allowYara,
                         onStage = { emitProgress("deep", it.name) }, cancelled = stopped)
+                    var deferred = deferredOfficialReason
+                    val report = if (allowOfficial && deferred == null) {
+                        var screenTurnedOff = false
+                        val attempted = NativeScannerBridge.scan(context, Uri.fromFile(file), allowOfficial = true, allowYara,
+                            onStage = { emitProgress("deep", it.name) }, cancelled = {
+                                if (!screenInteractive()) screenTurnedOff = true
+                                stopped() || screenTurnedOff
+                            })
+                        if (screenTurnedOff && !stopped()) {
+                            deferred = "clamav-official-deferred-screen-off"
+                            scanLocal()
+                        } else attempted
+                    } else scanLocal()
+                    if (deferred != null && report.clamav ==
+                        AntivirusEngine.Verdict.Incomplete("clamav-official-skipped-after-worker-exit")) {
+                        report.copy(clamav = AntivirusEngine.Verdict.Incomplete(deferred))
+                    } else report
                 }.also {
                     nativeReturned++
                     emitProgress("deep")
@@ -364,14 +400,16 @@ class AutomaticDeviceScan {
             }
             if (candidate == null) countIssues(issues, RetryTarget(file, display, installedApp, isSplit))
             else pending.add(candidate)
-            // Start with one file promptly, including on scans with shared storage or a retry.
-            // The existing allocation still reserves slots for later shared APKs.
-            if (nativeChecked == 0 && pending.size == 1 && !stopped()) {
-                pending.forEach { item ->
-                    complete(item)
-                    countIssues(item.issues, RetryTarget(item.file, item.display, item.installed, item.isSplit))
-                }
-                pending.clear()
+            // Show the first local engine result before a cold official database load.
+            // This probe remains queued for normal coverage and is counted only once.
+            if (candidate != null && retryTargets == null && initialLocalReport == null &&
+                file.length() <= 64L * 1024 * 1024 && !stopped()) {
+                // A failed probe must not be reused as the result for this file.
+                emitProgress("quick")
+                val report = NativeScannerBridge.scan(context, Uri.fromFile(file), allowOfficial = false,
+                    onStage = { emitProgress("quick", it.name) }, cancelled = stopped)
+                initialLocalReport = file to report
+                emitProgress("quick")
             }
         }
 
