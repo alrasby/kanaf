@@ -1123,6 +1123,7 @@ private fun KanafScreen(
     }
     KanafGlassHome(
         busy = busy,
+        deviceScanActive = automaticScanActive,
         sharedText = sharedText,
         sharedTextRequest = if (sharedText != null) shareRequest else null,
         sharedFileRequest = if (sharedFile != null) shareRequest else null,

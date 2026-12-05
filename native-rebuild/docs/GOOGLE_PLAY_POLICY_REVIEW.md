@@ -29,6 +29,33 @@ services are linked below.
 - [Device and Network Abuse and foreground services](https://support.google.com/googleplay/android-developer/answer/16559646)
 - [Play App Signing](https://developer.android.com/studio/publish/app-signing)
 
+## Stable signatures for direct preview installs
+
+The Play application uses `kanaf.nabdhserv.net`. Play App Signing maintains
+the identity of APKs delivered from Play, including the testing tracks. The
+upload key signs the AAB accepted by Play.
+
+Sideloaded previews use the separate package `kanaf.nabdhserv.net.preview`.
+The development APK is signed with the build worker's debug certificate.
+For updates on top of a previous stable preview, use the
+`kanaf-preview-permanent-signed-apk` artifact with an increasing version code.
+
+Create a dedicated preview key on a publisher-controlled interactive machine
+(or private Codespace with JDK) once using
+`KANAF_SIGNER_PRIVATE_DIR="$HOME/kanaf-preview-signing" bash native-rebuild/tools/create_owner_signing_key.sh preview`.
+Retain an encrypted owner backup. Add `KANAF_PREVIEW_KEYSTORE_BASE64` and
+`KANAF_PREVIEW_PASSWORD` as secrets in the restricted environment
+`kanaf-preview-signing`. Set its `KANAF_PREVIEW_CERT_SHA256` environment
+variable to the public certificate fingerprint reported by keytool. Select
+`sign_stable_preview` for the first verified build. To sign previews
+automatically on this branch, enable the repository Actions variable
+`KANAF_ENABLE_STABLE_PREVIEW=true` after the verified run succeeds.
+
+Android requires a matching signing identity for an in-place update. A
+development preview with a different debug certificate cannot be updated in
+place by the first permanently signed preview. Preserve needed data before
+migrating an existing preview installation.
+
 ## Data safety review
 
 Use the actual signed Play build and applicable policies to submit the

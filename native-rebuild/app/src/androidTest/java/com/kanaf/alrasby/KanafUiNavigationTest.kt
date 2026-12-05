@@ -53,6 +53,18 @@ class KanafUiNavigationTest {
         rule.onNodeWithText("Made with ❤️ By NabdhServ.Net").assertDoesNotExist()
     }
 
+    @Test fun storageCleanupShowsReviewBeforeDelete() {
+        rule.onNodeWithTag("open_storage_cleanup").performScrollTo().performClick()
+        rule.onNodeWithTag("review_scan_cache").assertExists()
+        rule.onNodeWithTag("open_android_storage").assertExists()
+        rule.onNodeWithTag("scan_cache_size").assertDoesNotExist()
+        rule.onNodeWithTag("review_scan_cache").performClick()
+        rule.waitUntil(10_000) {
+            rule.onAllNodes(androidx.compose.ui.test.hasTestTag("scan_cache_size"))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
     @Test fun oneTapHomeAndIndependentDnsPageDoNotCrowdScreen() {
         rule.onNodeWithTag("device_scan_button").assertExists()
         rule.onNodeWithTag("open_dns_page").assertExists()

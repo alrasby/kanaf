@@ -7,8 +7,8 @@ umask 077
 
 purpose="${1:-}"
 case "$purpose" in
-  play-upload|direct-app) ;;
-  *) echo "Usage: KANAF_SIGNER_PRIVATE_DIR=/absolute/off-repo/path bash tools/create_owner_signing_key.sh play-upload|direct-app" >&2; exit 2 ;;
+  play-upload|direct-app|preview) ;;
+  *) echo "Usage: KANAF_SIGNER_PRIVATE_DIR=/absolute/off-repo/path bash tools/create_owner_signing_key.sh play-upload|direct-app|preview" >&2; exit 2 ;;
 esac
 if [[ ! -t 0 || ! -t 1 ]]; then
   echo "KANAF_KEY_CREATION_BLOCKED: requires owner's interactive terminal" >&2

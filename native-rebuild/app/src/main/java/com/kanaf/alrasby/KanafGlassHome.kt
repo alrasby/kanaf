@@ -65,6 +65,7 @@ import androidx.lifecycle.repeatOnLifecycle
 
 private const val SCAN_TOOLS_PAGE = 10
 private const val DIAGNOSTICS_PAGE = 11
+private const val CLEANUP_PAGE = 12
 private val Teal = Color(0xFF146C70)
 private val Aqua = Color(0xFF3DDFB0)
 private val Night = Color(0xFF0A1729)
@@ -76,6 +77,7 @@ internal val Typography.kanafDescription
 @Composable
 fun KanafGlassHome(
     busy: Boolean,
+    deviceScanActive: Boolean,
     sharedText: String?,
     sharedFileRequest: Long? = null,
     sharedTextRequest: Long? = null,
@@ -189,6 +191,13 @@ fun KanafGlassHome(
     var privacyLinkFailed by remember { mutableStateOf(false) }
     var customPrivateDns by rememberSaveable { mutableStateOf("") }
     var detailsOpen by rememberSaveable { mutableStateOf(false) }
+    var cachePreview by remember { mutableStateOf<com.kanaf.alrasby.engine.ScanCacheCleanup.Result?>(null) }
+    var cleaning by remember { mutableStateOf(false) }
+    var confirmCleanup by remember { mutableStateOf(false) }
+    var storageMessage by remember { mutableStateOf<KanafMessage?>(null) }
+    LaunchedEffect(deviceScanActive) {
+        if (deviceScanActive) detailsOpen = false
+    }
     var fileDetailsOpen by remember(status) { mutableStateOf(false) }
     var dnsAdvanced by rememberSaveable { mutableStateOf(false) }
     var deleteVaultId by remember { mutableStateOf<String?>(null) }
@@ -342,6 +351,35 @@ fun KanafGlassHome(
             }
         )
     }
+    if (confirmCleanup) {
+        AlertDialog(
+            onDismissRequest = { confirmCleanup = false },
+            title = { Text(tr("تنظيف ملفات كنف المؤقتة؟", "Clean Kanaf temporary files?")) },
+            text = { Text(tr("سيُحذف فقط ما أنشأه الفحص من ملفات مؤقتة مضى عليها يوم.",
+                "Kanaf will delete temporary scan files older than one day.")) },
+            confirmButton = {
+                TextButton(enabled = !busy && !cleaning, onClick = {
+                    confirmCleanup = false
+                    cleaning = true
+                    panelScope.launch {
+                        val cleaned = withContext(Dispatchers.IO) {
+                            runCatching { com.kanaf.alrasby.engine.ScanCacheCleanup.clean(appContext.cacheDir) }
+                        }.getOrNull()
+                        cachePreview = null
+                        storageMessage = if (cleaned == null) KanafMessage(
+                            "تعذر تنظيف الملفات المؤقتة.", "Kanaf could not clean its temporary files.")
+                        else {
+                            val bytes = android.text.format.Formatter.formatFileSize(appContext, cleaned.bytes)
+                            KanafMessage("حُذف ${cleaned.count} ملف ووُفّر $bytes.",
+                                "Removed ${cleaned.count} files and freed $bytes.")
+                        }
+                        cleaning = false
+                    }
+                }) { Text(tr("تنظيف الآن", "Clean now")) }
+            },
+            dismissButton = { TextButton(onClick = { confirmCleanup = false }) { Text(tr("إلغاء", "Cancel")) } }
+        )
+    }
     fun signalText(signal: LinkInspector.Signal): String = when (signal) {
         LinkInspector.Signal.UNENCRYPTED_HTTP -> tr("اتصال HTTP غير مشفر", "Unencrypted HTTP connection")
         LinkInspector.Signal.USER_INFO -> tr("عنوان قد يخفي المضيف الحقيقي باستخدام @", "User-info (@) may disguise the real host")
@@ -390,10 +428,10 @@ fun KanafGlassHome(
                 if (page == 0) {
                     GlassPanel(card, stroke) {
                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            KanafShieldEmblem(busy = busy, dark = dark)
+                            KanafShieldEmblem(busy = deviceScanActive, dark = dark)
                         }
                         Text(
-                            if (busy) tr("جارٍ فحص جهازك", "Scanning your device")
+                            if (deviceScanActive) tr("جارٍ فحص جهازك", "Scanning your device")
                             else tr("كنف يحمي خصوصيتك", "Kanaf protects your privacy"),
                             color = ink, style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
@@ -418,12 +456,12 @@ fun KanafGlassHome(
                                 contentColor = if (dark) Night else Color.White
                             )
                         ) {
-                            Text(if (busy) tr("جارٍ الفحص…", "Scanning…")
+                            Text(if (deviceScanActive) tr("جارٍ الفحص…", "Scanning…")
                                 else tr("فحص الجهاز الآن", "Scan device now"),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                         }
-                        if (busy) {
+                        if (deviceScanActive) {
                             Spacer(Modifier.height(8.dp))
                             LinearProgressIndicator(Modifier.fillMaxWidth(), color = Aqua)
                             if (autoScanProgress.isNotBlank()) {
@@ -447,62 +485,7 @@ fun KanafGlassHome(
                             color = secondary, style = supportingDescriptionStyle
                         )
                     }
-                    val homeSections = KanafSection.entries.filter { it.id !in hiddenSections } + listOf(null)
-                    homeSections.chunked(3).forEach { row ->
-                        Row(Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            row.forEach { section ->
-                                val title = when (section) {
-                                    KanafSection.SCAN -> tr("الفحص", "Scan")
-                                    KanafSection.LINKS -> tr("الروابط", "Links")
-                                    KanafSection.APPS -> tr("التطبيقات", "Apps")
-                                    KanafSection.VAULT -> tr("الخزنة", "Vault")
-                                    KanafSection.PROTECTION -> tr("الحماية", "Protection")
-                                    KanafSection.HISTORY -> tr("السجل", "History")
-                                    KanafSection.ENGINES -> tr("المحركات", "Engines")
-                                    null -> tr("حماية DNS", "DNS protection")
-                                }
-                                val symbol = when (section) {
-                                    KanafSection.SCAN -> Icons.Outlined.Search
-                                    KanafSection.LINKS -> Icons.Outlined.Share
-                                    KanafSection.APPS -> Icons.Outlined.List
-                                    KanafSection.VAULT -> Icons.Outlined.Lock
-                                    KanafSection.PROTECTION -> Icons.Outlined.Warning
-                                    KanafSection.HISTORY -> Icons.Outlined.DateRange
-                                    KanafSection.ENGINES -> Icons.Outlined.Build
-                                    null -> Icons.Outlined.Share
-                                }
-                                Surface(
-                                    onClick = { page = when {
-                                        section == null -> 9
-                                        section == KanafSection.SCAN -> SCAN_TOOLS_PAGE
-                                        else -> section.page
-                                    } },
-                                    modifier = Modifier.weight(1f).testTag(
-                                        if (section != null) "nav_" + section.id
-                                        else "open_dns_page"),
-                                    shape = RoundedCornerShape(18.dp), color = card,
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, stroke)
-                                ) {
-                                    Column(
-                                        Modifier.fillMaxWidth().heightIn(min = 78.dp)
-                                            .padding(horizontal = 6.dp, vertical = 12.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Icon(symbol, contentDescription = null,
-                                            tint = if (dark) Aqua else Teal,
-                                            modifier = Modifier.size(22.dp))
-                                        Text(title, color = ink,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            textAlign = TextAlign.Center)
-                                    }
-                                }
-                            }
-                            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
-                        }
-                    }
-                    if (deviceScanStatus.isNotBlank()) {
+                    if (deviceScanStatus.isNotBlank() && !deviceScanActive) {
                         GlassPanel(card, stroke) {
                             Text(tr("نتيجة الفحص", "Scan result"),
                                 color = ink, fontWeight = FontWeight.Bold,
@@ -560,6 +543,111 @@ fun KanafGlassHome(
                                 Text(tr("تصدير تقرير الفحص", "Export scan report"))
                             }
                         }
+                    }
+                    OutlinedButton(onClick = { page = CLEANUP_PAGE }, enabled = !deviceScanActive,
+                        modifier = Modifier.fillMaxWidth().testTag("open_storage_cleanup")) {
+                        Text(tr("التخزين والتنظيف", "Storage & cleanup"))
+                    }
+                    val homeSections = KanafSection.entries.filter { it.id !in hiddenSections } + listOf(null)
+                    homeSections.chunked(3).forEach { row ->
+                        Row(Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            row.forEach { section ->
+                                val title = when (section) {
+                                    KanafSection.SCAN -> tr("الفحص", "Scan")
+                                    KanafSection.LINKS -> tr("الروابط", "Links")
+                                    KanafSection.APPS -> tr("التطبيقات", "Apps")
+                                    KanafSection.VAULT -> tr("الخزنة", "Vault")
+                                    KanafSection.PROTECTION -> tr("الحماية", "Protection")
+                                    KanafSection.HISTORY -> tr("السجل", "History")
+                                    KanafSection.ENGINES -> tr("المحركات", "Engines")
+                                    null -> tr("حماية DNS", "DNS protection")
+                                }
+                                val symbol = when (section) {
+                                    KanafSection.SCAN -> Icons.Outlined.Search
+                                    KanafSection.LINKS -> Icons.Outlined.Share
+                                    KanafSection.APPS -> Icons.Outlined.List
+                                    KanafSection.VAULT -> Icons.Outlined.Lock
+                                    KanafSection.PROTECTION -> Icons.Outlined.Warning
+                                    KanafSection.HISTORY -> Icons.Outlined.DateRange
+                                    KanafSection.ENGINES -> Icons.Outlined.Build
+                                    null -> Icons.Outlined.Share
+                                }
+                                Surface(
+                                    onClick = { page = when {
+                                        section == null -> 9
+                                        section == KanafSection.SCAN -> SCAN_TOOLS_PAGE
+                                        else -> section.page
+                                    } },
+                                    modifier = Modifier.weight(1f).testTag(
+                                        if (section != null) "nav_" + section.id
+                                        else "open_dns_page"),
+                                    shape = RoundedCornerShape(18.dp), color = card,
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, stroke)
+                                ) {
+                                    Column(
+                                        Modifier.fillMaxWidth().heightIn(min = 78.dp)
+                                            .padding(horizontal = 6.dp, vertical = 12.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(symbol, contentDescription = null,
+                                            tint = if (dark) Aqua else Teal,
+                                            modifier = Modifier.size(22.dp))
+                                        Text(title, color = ink,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            textAlign = TextAlign.Center)
+                                    }
+                                }
+                            }
+                            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
+                }
+                if (page == CLEANUP_PAGE) {
+                    GlassPanel(card, stroke) {
+                        Text(tr("التخزين والتنظيف", "Storage & cleanup"), color = ink,
+                            fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                        Text(tr("راجع ملفات كنف المؤقتة القديمة. يمكنك أيضًا فتح مدير مساحة أندرويد لمراجعة التنزيلات والملفات الكبيرة.",
+                            "Review old temporary files from Kanaf. Open Android storage tools to review downloads and large files."),
+                            color = secondary, style = descriptionStyle)
+                        OutlinedButton(onClick = {
+                            cleaning = true
+                            storageMessage = null
+                            panelScope.launch {
+                                val preview = withContext(Dispatchers.IO) {
+                                    runCatching { com.kanaf.alrasby.engine.ScanCacheCleanup.inspect(appContext.cacheDir) }
+                                }
+                                cachePreview = preview.getOrNull()
+                                if (cachePreview == null) storageMessage =
+                                    KanafMessage("تعذرت مراجعة ملفات كنف المؤقتة.", "Kanaf could not review its temporary files.")
+                                cleaning = false
+                            }
+                        }, enabled = !busy && !cleaning, modifier = Modifier.fillMaxWidth().testTag("review_scan_cache")) {
+                            Text(tr("مراجعة ملفات كنف المؤقتة", "Review Kanaf temporary files"))
+                        }
+                        cachePreview?.let { preview ->
+                            val size = android.text.format.Formatter.formatFileSize(appContext, preview.bytes)
+                            Text(tr("${preview.count} ملف · $size", "${preview.count} files · $size"),
+                                color = ink, modifier = Modifier.testTag("scan_cache_size"))
+                            if (preview.count > 0) {
+                                Button(onClick = { confirmCleanup = true }, enabled = !busy && !cleaning,
+                                    modifier = Modifier.fillMaxWidth()) {
+                                    Text(tr("تنظيف ملفات كنف المؤقتة", "Clean Kanaf temporary files"))
+                                }
+                            }
+                        }
+                        Button(onClick = {
+                            val opened = runCatching { hostContext.startActivity(
+                                android.content.Intent(android.os.storage.StorageManager.ACTION_MANAGE_STORAGE)) }
+                                .recoverCatching { hostContext.startActivity(
+                                    android.content.Intent(android.provider.Settings.ACTION_INTERNAL_STORAGE_SETTINGS)) }
+                            storageMessage = if (opened.isFailure) KanafMessage(
+                                "تعذر فتح مدير المساحة على هذا الجهاز.", "This device could not open its storage manager.") else null
+                        }, enabled = !cleaning, modifier = Modifier.fillMaxWidth().testTag("open_android_storage")) {
+                            Text(tr("إدارة مساحة الجهاز في أندرويد", "Manage Android storage"))
+                        }
+                        storageMessage?.let { Text(tr(it.ar, it.en), color = secondary) }
                     }
                 }
                 if (page == 9) {

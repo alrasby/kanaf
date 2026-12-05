@@ -16,6 +16,11 @@ on:
         type: boolean
         default: false
 
+      sign_stable_preview:
+        description: Sign the verified APK with the pinned preview certificate
+        type: boolean
+        default: false
+
 permissions:
   actions: read
   contents: read
@@ -25,7 +30,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
-      KANAF_VERSION_CODE: '12'
+      KANAF_VERSION_CODE: '13'
       KANAF_PUBLISHER_HASH_FEED_URL: https://raw.githubusercontent.com/alrasby/kanaf/publisher-feeds/signatures.zip
       KANAF_PUBLISHER_DOMAIN_FEED_URL: https://raw.githubusercontent.com/alrasby/kanaf/publisher-feeds/domains.zip
     steps:
@@ -217,7 +222,7 @@ jobs:
           (cd play-preview && sha256sum Kanaf-Preview-arm64.apk > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
-          name: kanaf-play-preview-apk
+          name: kanaf-preview-development-apk
           if-no-files-found: error
           compression-level: 0
           path: play-preview/
@@ -368,3 +373,45 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           path: signed-play/
+
+  sign-stable-preview:
+    name: Sign the preview APK with its permanent certificate
+    needs: apk
+    if: >-
+      (inputs.sign_stable_preview || vars.KANAF_ENABLE_STABLE_PREVIEW == 'true') &&
+      github.repository == 'alrasby/kanaf' &&
+      github.ref == 'refs/heads/fix/official-clamav-android-stability'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: kanaf-preview-signing
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/download-artifact@v4
+        with:
+          name: kanaf-preview-development-apk
+          path: verified-preview
+      - name: Sign and verify with the pinned preview certificate
+        env:
+          KANAF_PREVIEW_KEYSTORE_BASE64: ${{ secrets.KANAF_PREVIEW_KEYSTORE_BASE64 }}
+          KANAF_PREVIEW_PASSWORD: ${{ secrets.KANAF_PREVIEW_PASSWORD }}
+          KANAF_PREVIEW_CERT_SHA256: ${{ vars.KANAF_PREVIEW_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          mkdir signed-preview
+          read -r digest _ < verified-preview/SHA256SUMS.txt
+          bash native-rebuild/tools/sign_stable_preview.sh \
+            verified-preview/Kanaf-Preview-arm64.apk signed-preview/Kanaf-Preview-arm64.apk "$digest"
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 4 signed-preview/Kanaf-Preview-arm64.apk
+          (cd signed-preview && sha256sum Kanaf-Preview-arm64.apk > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kanaf-preview-permanent-signed-apk
+          if-no-files-found: error
+          compression-level: 0
+          path: signed-preview/
