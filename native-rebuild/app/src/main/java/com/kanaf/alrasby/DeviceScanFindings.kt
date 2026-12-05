@@ -59,6 +59,8 @@ internal fun AutomaticDeviceScan.Report.summary(arabic: Boolean): String = build
         else -> if (arabic) "لا تطابقات مع القواعد المستخدمة" else "No matches in the rules checked"
     }
     appendLine(headline)
+    val seconds = (elapsedMillis + 999) / 1_000
+    appendLine(if (arabic) "مدة الفحص: ${seconds} ث" else "Scan duration: ${seconds} s")
     appendLine(if (arabic) "اكتمل فحص $completed من $attempted ملفًا · فحص غير مكتمل: $incomplete"
         else "$completed of $attempted files fully inspected · Incomplete: $incomplete")
     if (quickScan) appendLine(if (arabic)

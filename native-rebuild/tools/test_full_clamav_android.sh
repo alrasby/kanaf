@@ -11,10 +11,10 @@ scan=com.kanaf.alrasby.AutomaticDeviceScanAndroidTest
 ui=com.kanaf.alrasby.KanafUiNavigationTest
 apk_review=com.kanaf.alrasby.RealApkPipelineAndroidTest
 test_app_id="${KANAF_TEST_APP_ID:-kanaf.nabdhserv.net.fulltest}"
-tests="$engine#bothActualArm64EnginesPassEicarSelfTestThroughWorkerIpc,$engine#officialClamAvCompletesSeventyMiBAndYaraReportsItsOwnLimit,$engine#officialClamAvScansCompressedEntriesInApkShapedArchive,$engine#realYaraContentRuleRunsOnHarmlessControlAndRejectsNearMiss,$ipc#workerDeathFailsClosedAndNextScanRecovers,$scan#activeDeviceScanKeepsItsOwnerAfterActivityRecreation,$scan#interruptionReportRestoresLastPhaseCounterAndOriginalBuild,$scan#appOnlyScanIsBoundedAndHonestAboutUnavailableNativeChecks"
+tests="$engine#bothActualArm64EnginesPassEicarSelfTestThroughWorkerIpc,$engine#actualArm64EnginesScanBothBenignAndEicarFiles,$engine#officialClamAvCompletesSeventyMiBAndYaraReportsItsOwnLimit,$engine#officialClamAvScansCompressedEntriesInApkShapedArchive,$engine#realYaraContentRuleRunsOnHarmlessControlAndRejectsNearMiss,$ipc#workerDeathFailsClosedAndNextScanRecovers,$scan#activeDeviceScanKeepsItsOwnerAfterActivityRecreation,$scan#interruptionReportRestoresLastPhaseCounterAndOriginalBuild,$scan#appOnlyScanIsBoundedAndHonestAboutUnavailableNativeChecks"
 adb shell am instrument -w -r -e class "$tests" \
   "${test_app_id}.test/androidx.test.runner.AndroidJUnitRunner" | tee android-runtime.txt
-grep -Eq 'OK \(8 tests\)' android-runtime.txt
+grep -Eq 'OK \(9 tests\)' android-runtime.txt
 ! grep -Eq 'FAILURES|INSTRUMENTATION_FAILED' android-runtime.txt
 adb shell am instrument -w -r -e class "$scan#foregroundScanContinuesAfterActivityClosesAndScreenSleeps,$scan#screenOffPolicyCompletesLocalChecksAndReportsDeferredOfficialRules,$scan#quickScanRunsLocalEnginesWithoutLoadingTheOfficialDatabase" \
   "${test_app_id}.test/androidx.test.runner.AndroidJUnitRunner" | tee -a android-runtime.txt
@@ -26,9 +26,9 @@ adb shell am instrument -w -r -e class "$scan#targetedRetryChecksOnlyItsSelected
   "${test_app_id}.test/androidx.test.runner.AndroidJUnitRunner" | tee -a android-runtime.txt
 grep -Eq 'OK \(4 tests\)' android-runtime.txt
 ! grep -Eq 'FAILURES|INSTRUMENTATION_FAILED' android-runtime.txt
-adb shell am instrument -w -r -e class "$ipc#yaraStageDeathRetriesWithOfficialClamavAndContinuesClamavOnly,$ui#scanResultShowsPendingCountAndRunsNextBatch,$ui#storageCleanupShowsReviewBeforeDelete,$ui#connectionReviewShowsAnAndroidStatus,$ui#securityReviewShowsPatchLockAndPermissionsTogether,com.kanaf.alrasby.PermissionReviewHistoryAndroidTest,com.kanaf.alrasby.DuplicateStorageAndroidTest,$ui#featureDescriptionsHaveCompactReadableTextInBothLanguages,$ui#sharedTextAutomaticallyDisplaysActualDomain,$ui#advancedScanToolsMovedAwayFromHome,$ui#footerAndAboutLiveOnlyInsideSettingsAndLanguageChangesImmediately,$apk_review#reviewReadsRealApkSignerAndComparesWithInstalledPackage" \
+adb shell am instrument -w -r -e class "$ipc#yaraStageDeathRetriesWithOfficialClamavAndContinuesClamavOnly,$ui#scanResultShowsPendingCountAndRunsNextBatch,$ui#quickScanResultShowsEngineCountsAndLinksToSecuritySettings,$ui#storageCleanupShowsReviewBeforeDelete,$ui#connectionReviewShowsAnAndroidStatus,$ui#securityReviewShowsPatchLockAndPermissionsTogether,com.kanaf.alrasby.PermissionReviewHistoryAndroidTest,com.kanaf.alrasby.DuplicateStorageAndroidTest,$ui#featureDescriptionsHaveCompactReadableTextInBothLanguages,$ui#sharedTextAutomaticallyDisplaysActualDomain,$ui#advancedScanToolsMovedAwayFromHome,$ui#footerAndAboutLiveOnlyInsideSettingsAndLanguageChangesImmediately,$apk_review#reviewReadsRealApkSignerAndComparesWithInstalledPackage" \
   "${test_app_id}.test/androidx.test.runner.AndroidJUnitRunner" | tee -a android-runtime.txt
-tail -n 8 android-runtime.txt | grep -Eq 'OK \(12 tests\)'
+tail -n 8 android-runtime.txt | grep -Eq 'OK \(13 tests\)'
 ! grep -Eq 'FAILURES|INSTRUMENTATION_FAILED' android-runtime.txt
 
 if [[ "${KANAF_TEST_SIGNED_PUBLISHER_FEEDS:-}" == "true" ]]; then

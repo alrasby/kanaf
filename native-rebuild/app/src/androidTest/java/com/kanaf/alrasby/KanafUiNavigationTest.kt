@@ -132,6 +132,22 @@ class KanafUiNavigationTest {
         rule.onNodeWithTag("engine_screen_self_test").performScrollTo().assertExists()
     }
 
+    @Test fun quickScanResultShowsEngineCountsAndLinksToSecuritySettings() {
+        val activity = rule.activity
+        val target = AutomaticDeviceScan.RetryTarget(File(activity.cacheDir, "missing-quick-scan.apk"),
+            "Unavailable APK", installed = true, isSplit = false)
+        val session = rule.runOnIdle {
+            ViewModelProvider(activity)[DeviceScanSession::class.java].also {
+                it.start(includeSharedStorage = false, retryTargets = listOf(target), quick = true)
+            }
+        }
+        rule.waitUntil(10_000) { session.state.value.result?.getOrNull()?.quickScan == true }
+        rule.onNodeWithTag("device_scan_engine_coverage").performScrollTo().assertExists()
+        rule.onNodeWithTag("scan_open_security_review").performScrollTo().performClick()
+        rule.onNodeWithTag("device_security_patch").performScrollTo().assertExists()
+        rule.onNodeWithTag("device_secure_lock").performScrollTo().assertExists()
+    }
+
     @Test fun featureDescriptionsHaveCompactReadableTextInBothLanguages() {
         fun assertDescription(text: String) {
             val layouts = mutableListOf<TextLayoutResult>()

@@ -1377,6 +1377,7 @@ private fun KanafScreen(
         onPickFile = { picker.launch(arrayOf("*/*")) },
         deviceScanStatus = deviceScanStatus.displayed(uiLanguage),
         deviceScanSummary = deviceScanState.result?.getOrNull()?.summary(arabic).orEmpty(),
+        deviceScanSettings = deviceScanState.settings,
         deviceScanFindings = deviceScanState.result?.getOrNull()?.priorityFindings().orEmpty(),
         pendingDeviceScanItems = deviceScanState.result?.getOrNull()?.retryTargets?.size ?: 0,
         onDeviceScan = { deep ->

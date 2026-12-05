@@ -65,7 +65,8 @@ class AutomaticDeviceScan {
         val localClamavCompleted: Int = 0,
         val officialClamavCompleted: Int = 0,
         val workerFailureReasons: Map<WorkerFailure, Int> = emptyMap(),
-        val quickScan: Boolean = false
+        val quickScan: Boolean = false,
+        val elapsedMillis: Long = 0
     )
 
     companion object {
@@ -576,7 +577,7 @@ class AutomaticDeviceScan {
             recovery.yaraPaused, clamavCompleted, yaraCompleted, stopReason,
             (deferred + retryable).distinctBy { it.file.path },
             retryTargets != null, reusedChecks, localClamavCompleted, officialClamavCompleted,
-            failureReasons.toMap(), quickScan
+            failureReasons.toMap(), quickScan, SystemClock.elapsedRealtime() - start
         )
     }
 }

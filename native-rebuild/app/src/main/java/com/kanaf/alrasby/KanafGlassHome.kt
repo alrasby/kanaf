@@ -50,6 +50,7 @@ import com.kanaf.alrasby.engine.DnsProviderStore
 import com.kanaf.alrasby.engine.EncryptedVault
 import com.kanaf.alrasby.engine.InstalledAppInventory
 import com.kanaf.alrasby.engine.AutomaticDeviceScan
+import com.kanaf.alrasby.engine.DeviceSecurityAudit
 import com.kanaf.alrasby.engine.PrivacyAudit
 import com.kanaf.alrasby.engine.ProtectionHealth
 import com.kanaf.alrasby.engine.ProtectionControl
@@ -76,7 +77,7 @@ internal val Typography.kanafDescription
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun KanafGlassHome(
+internal fun KanafGlassHome(
     busy: Boolean,
     deviceScanActive: Boolean,
     sharedText: String?,
@@ -123,6 +124,7 @@ fun KanafGlassHome(
     onPickFile: () -> Unit,
     deviceScanStatus: String,
     deviceScanSummary: String,
+    deviceScanSettings: DeviceSecurityAudit.Device?,
     deviceScanFindings: List<AutomaticDeviceScan.Finding>,
     pendingDeviceScanItems: Int,
     onDeviceScan: (deep: Boolean) -> Unit,
@@ -464,7 +466,7 @@ fun KanafGlassHome(
                             )
                         ) {
                             Text(if (deviceScanActive) tr("جارٍ الفحص…", "Scanning…")
-                                else tr("فحص سريع", "Quick scan"),
+                                else tr("فحص حماية سريع", "Quick security scan"),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                         }
@@ -507,6 +509,30 @@ fun KanafGlassHome(
                             if (deviceScanSummary.isNotBlank()) {
                                 Text(deviceScanSummary, color = ink, style = MaterialTheme.typography.bodyMedium,
                                     modifier = Modifier.testTag("device_scan_summary"))
+                                lastEngineCounts?.let {
+                                    Text(it, color = secondary, style = MaterialTheme.typography.bodySmall,
+                                        modifier = Modifier.testTag("device_scan_engine_coverage"))
+                                }
+                                deviceScanSettings?.let { settings ->
+                                    HorizontalDivider(color = stroke)
+                                    Text(tr("إعدادات الحماية", "Security settings"), color = ink,
+                                        fontWeight = FontWeight.SemiBold)
+                                    val patchAge = settings.patch.ageDays
+                                    Text(when {
+                                        patchAge == null -> tr("تعذّر تحديد عمر تصحيح الأمان.", "Security patch age is unavailable.")
+                                        patchAge > 90 -> tr("مضى على تصحيح الأمان أكثر من 90 يومًا.", "The security patch is more than 90 days old.")
+                                        else -> tr("مضى على تصحيح الأمان ${patchAge} يومًا.", "Security patch age: ${patchAge} days.")
+                                    }, color = secondary, style = MaterialTheme.typography.bodySmall)
+                                    Text(when (settings.secureLock) {
+                                        true -> tr("تم إعداد قفل شاشة آمن.", "A secure screen lock is configured.")
+                                        false -> tr("اضبط قفل الشاشة برمز أو نمط أو كلمة مرور.", "Set a screen lock with a PIN, pattern, or password.")
+                                        null -> tr("تعذّر تحديد حالة قفل الشاشة.", "Screen lock status is unavailable.")
+                                    }, color = secondary, style = MaterialTheme.typography.bodySmall)
+                                    TextButton(onClick = { page = SECURITY_REVIEW_PAGE },
+                                        modifier = Modifier.testTag("scan_open_security_review")) {
+                                        Text(tr("مراجعة إعدادات الحماية", "Review security settings"))
+                                    }
+                                }
                                 if (!detailsOpen) deviceScanFindings.take(3).forEach { finding ->
                                     HorizontalDivider(color = stroke)
                                     Text(finding.source, color = ink, fontWeight = FontWeight.SemiBold,

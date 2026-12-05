@@ -11,6 +11,7 @@ import android.os.PowerManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.kanaf.alrasby.engine.AutomaticDeviceScan
+import com.kanaf.alrasby.engine.DeviceSecurityAudit
 import com.kanaf.alrasby.engine.ProtectionHealth
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
@@ -43,7 +44,8 @@ internal class DeviceScanController(private val application: Application) {
         val active: Boolean = false,
         val progress: AutomaticDeviceScan.Progress? = null,
         val result: Result<AutomaticDeviceScan.Report>? = null,
-        val interruption: Interruption? = null
+        val interruption: Interruption? = null,
+        val settings: DeviceSecurityAudit.Device? = null
     )
 
     data class Interruption(
@@ -130,8 +132,9 @@ internal class DeviceScanController(private val application: Application) {
         val (includeSharedStorage, retryTargets, deferOfficial, quick) = request
         val power = application.getSystemService(PowerManager::class.java)
         var lastProgress = AutomaticDeviceScan.Progress(0, 0, "inventory")
-        val result = withContext(Dispatchers.IO) {
-            try {
+        val (result, settings) = withContext(Dispatchers.IO) {
+            val settings = if (quick) runCatching { DeviceSecurityAudit.readDevice(application) }.getOrNull() else null
+            val result = try {
                 checkpoint.edit().putInt("attempted", 0).putInt("pid", Process.myPid())
                     .putLong("started", System.currentTimeMillis()).putString("phase", "inventory")
                     .putString("build", BuildConfig.KANAF_BUILD_REVISION)
@@ -179,13 +182,14 @@ internal class DeviceScanController(private val application: Application) {
                     .putString("phase", lastProgress.phase).commit()
                 Result.failure(failure)
             }
+            result to settings.takeIf { result.isSuccess }
         }
         running = null
         val interrupted = result.isFailure && retryTargets == null
         current.value = State(result = result, interruption = if (interrupted) {
             Interruption(lastProgress.attempted, lastProgress.phase, BuildConfig.KANAF_BUILD_REVISION,
                 nativeStage = lastProgress.nativeStage)
-        } else null)
+        } else null, settings = settings)
     }
 
     fun stop() {
