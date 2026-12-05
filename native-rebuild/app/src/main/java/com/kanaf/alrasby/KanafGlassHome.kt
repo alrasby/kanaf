@@ -124,7 +124,7 @@ fun KanafGlassHome(
     deviceScanSummary: String,
     deviceScanFindings: List<AutomaticDeviceScan.Finding>,
     pendingDeviceScanItems: Int,
-    onDeviceScan: () -> Unit,
+    onDeviceScan: (deep: Boolean) -> Unit,
     canResumeDeviceScan: Boolean,
     onResumeDeviceScan: () -> Unit,
     onOpenScanBatterySettings: () -> Unit,
@@ -447,7 +447,7 @@ fun KanafGlassHome(
                         ), color = secondary, style = descriptionStyle,
                             modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
                         Spacer(Modifier.height(14.dp))
-                        Button(onClick = onDeviceScan, enabled = !busy,
+                        Button(onClick = { onDeviceScan(false) }, enabled = !busy,
                             modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
                                 .testTag("device_scan_button"),
                             shape = RoundedCornerShape(20.dp),
@@ -457,9 +457,16 @@ fun KanafGlassHome(
                             )
                         ) {
                             Text(if (deviceScanActive) tr("جارٍ الفحص…", "Scanning…")
-                                else tr("فحص الجهاز الآن", "Scan device now"),
+                                else tr("فحص سريع", "Quick scan"),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                        }
+                        if (!deviceScanActive) {
+                            OutlinedButton(onClick = { onDeviceScan(true) }, enabled = !busy,
+                                modifier = Modifier.fillMaxWidth().testTag("deep_device_scan")) {
+                                Text(tr("فحص معمّق باستخدام قاعدة ClamAV الرسمية",
+                                    "Deep scan with the official ClamAV database"))
+                            }
                         }
                         if (deviceScanActive) {
                             Spacer(Modifier.height(8.dp))
@@ -608,9 +615,8 @@ fun KanafGlassHome(
                     GlassPanel(card, stroke) {
                         Text(tr("التخزين والتنظيف", "Storage & cleanup"), color = ink,
                             fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
-                        Text(tr("راجع ملفات كنف المؤقتة القديمة. يمكنك أيضًا فتح مدير مساحة أندرويد لمراجعة التنزيلات والملفات الكبيرة.",
-                            "Review old temporary files from Kanaf. Open Android storage tools to review downloads and large files."),
-                            color = secondary, style = descriptionStyle)
+                        StorageReview(arabic = arabic, busy = busy)
+                        HorizontalDivider(color = stroke)
                         OutlinedButton(onClick = {
                             cleaning = true
                             storageMessage = null

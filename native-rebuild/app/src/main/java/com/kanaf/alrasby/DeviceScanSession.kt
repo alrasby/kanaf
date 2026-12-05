@@ -30,8 +30,9 @@ internal class DeviceScanSession(application: Application) : AndroidViewModel(ap
 
     init { controller.restoreInterruption(viewModelScope) }
 
-    fun start(includeSharedStorage: Boolean, retryTargets: List<AutomaticDeviceScan.RetryTarget>? = null) =
-        controller.start(includeSharedStorage, retryTargets)
+    fun start(includeSharedStorage: Boolean, retryTargets: List<AutomaticDeviceScan.RetryTarget>? = null,
+              quick: Boolean = false) =
+        controller.start(includeSharedStorage, retryTargets, quick = quick)
 
     fun resume() = controller.resume()
     fun stop() = controller.stop()
@@ -60,7 +61,7 @@ internal class DeviceScanController(private val application: Application) {
     data class Request(
         val includeSharedStorage: Boolean,
         val retryTargets: List<AutomaticDeviceScan.RetryTarget>?,
-        val deferOfficial: Boolean
+        val deferOfficial: Boolean, val quick: Boolean
     )
 
     fun restoreInterruption(scope: CoroutineScope) {
@@ -96,16 +97,16 @@ internal class DeviceScanController(private val application: Application) {
     fun resume() {
         val sameScope = checkpoint.getBoolean("shared", false)
         val stage = current.value.interruption?.nativeStage ?: checkpoint.getString("native_stage", null)
-        start(sameScope, retryTargets = null,
+        start(sameScope, retryTargets = null, quick = checkpoint.getBoolean("quick", false),
             deferOfficial = stage == "CLAMAV_OFFICIAL" || checkpoint.getBoolean("defer_official", false))
     }
 
     fun start(includeSharedStorage: Boolean, retryTargets: List<AutomaticDeviceScan.RetryTarget>?,
-              deferOfficial: Boolean = false) {
+              deferOfficial: Boolean = false, quick: Boolean = false) {
         if (current.value.active) return
         cancellation.set(false)
         val previous = current.value
-        pending = Request(includeSharedStorage, retryTargets, deferOfficial)
+        pending = Request(includeSharedStorage, retryTargets, deferOfficial, quick)
         current.value = State(active = true, progress = AutomaticDeviceScan.Progress(0, 0, "inventory"))
         try {
             ContextCompat.startForegroundService(application, Intent(application, DeviceScanService::class.java))
@@ -126,7 +127,7 @@ internal class DeviceScanController(private val application: Application) {
     }
 
     suspend fun run(request: Request) {
-        val (includeSharedStorage, retryTargets, deferOfficial) = request
+        val (includeSharedStorage, retryTargets, deferOfficial, quick) = request
         val power = application.getSystemService(PowerManager::class.java)
         var lastProgress = AutomaticDeviceScan.Progress(0, 0, "inventory")
         val result = withContext(Dispatchers.IO) {
@@ -136,6 +137,7 @@ internal class DeviceScanController(private val application: Application) {
                     .putString("build", BuildConfig.KANAF_BUILD_REVISION)
                     .putBoolean("targeted", retryTargets != null)
                     .putBoolean("shared", includeSharedStorage)
+                    .putBoolean("quick", quick)
                     .putBoolean("defer_official", deferOfficial)
                     .remove("native_stage").commit()
                 var lastSaved = 0
@@ -146,6 +148,7 @@ internal class DeviceScanController(private val application: Application) {
                         retryTargets = retryTargets,
                         screenInteractive = { power.isInteractive },
                         deferOfficialOnResume = deferOfficial,
+                        quickScan = quick,
                         cancelled = cancellation::get, progress = { progress ->
                             if (progress.phase != "done") lastProgress = progress
                             current.update { if (running === request) it.copy(progress = progress) else it }

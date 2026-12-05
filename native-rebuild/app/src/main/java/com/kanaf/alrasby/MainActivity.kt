@@ -262,8 +262,9 @@ private fun KanafScreen(
     var showAppInventoryDisclosure by rememberSaveable { mutableStateOf(false) }
     val playConsent = remember { activity.getSharedPreferences("play_scan_consent", 0) }
     var scanOnFilesPermissionReturn by remember { mutableStateOf(false) }
+    var nextScanDeep by rememberSaveable { mutableStateOf(false) }
     fun startAutomaticDeviceScan() {
-        if (!busy && !deviceScan.state.value.active) deviceScan.start(sharedStorageAccess)
+        if (!busy && !deviceScan.state.value.active) deviceScan.start(sharedStorageAccess, quick = !nextScanDeep)
     }
     LaunchedEffect(deviceScanState.active, deviceScanState.result, deviceScanState.interruption) {
         deviceScanState.interruption?.let { deviceScanStatus = it.description() }
@@ -299,7 +300,8 @@ private fun KanafScreen(
                     val evidenceAr = scan.findings.joinToString("\n") { it.explanation(true) }
                     val evidenceEn = scan.findings.joinToString("\n") { it.explanation(false) }
                     KanafMessage(
-                        (if (scan.targetedRetry) "نتيجة إعادة فحص العناصر المحددة.\n" else "") +
+                        (if (scan.targetedRetry) "نتيجة إعادة فحص العناصر المحددة.\n"
+                        else if (scan.quickScan) "نتيجة الفحص السريع بالقواعد المحلية.\n" else "") +
                             "انتهت المحاولة: تطبيقات=" + scan.installedApps +
                             "، ملفات APK=" + scan.appApksAttempted +
                             "، ملفات مشتركة=" + scan.sharedFilesAttempted +
@@ -327,7 +329,8 @@ private fun KanafScreen(
                                 com.kanaf.alrasby.engine.ScanEvidenceText.reason(it.key, true) + " × " + it.value
                             } + "\n" + evidenceAr.take(2200) +
                             "\nبصمات أندرويد من ESET وقواعد محتوى Linux/ELF من ESET وReversingLabs. تكرار البصمة في المحركات مصدر واحد. عدم التطابق لا يثبت السلامة. لم يُحذف أي ملف.",
-                        (if (scan.targetedRetry) "Targeted rescan results.\n" else "") +
+                        (if (scan.targetedRetry) "Targeted rescan results.\n"
+                        else if (scan.quickScan) "Quick scan results with local rules.\n" else "") +
                             "Attempted: installed apps=" + scan.installedApps +
                             ", APK files=" + scan.appApksAttempted +
                             ", shared files=" + scan.sharedFilesAttempted +
@@ -1376,7 +1379,8 @@ private fun KanafScreen(
         deviceScanSummary = deviceScanState.result?.getOrNull()?.summary(arabic).orEmpty(),
         deviceScanFindings = deviceScanState.result?.getOrNull()?.priorityFindings().orEmpty(),
         pendingDeviceScanItems = deviceScanState.result?.getOrNull()?.retryTargets?.size ?: 0,
-        onDeviceScan = {
+        onDeviceScan = { deep ->
+            nextScanDeep = deep
             if (BuildConfig.KANAF_PLAY_DNS_SECURITY_ONLY) {
                 if (playConsent.getBoolean("app_inventory", false)) startAutomaticDeviceScan()
                 else showAppInventoryDisclosure = true

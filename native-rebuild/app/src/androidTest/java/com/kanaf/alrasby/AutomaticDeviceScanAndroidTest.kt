@@ -142,6 +142,22 @@ class AutomaticDeviceScanAndroidTest {
         assertEquals(0, cancelled.appApksAttempted)
     }
 
+    @Test fun quickScanRunsLocalEnginesWithoutLoadingTheOfficialDatabase() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val target = AutomaticDeviceScan.RetryTarget(java.io.File(context.applicationInfo.sourceDir),
+            context.packageName, installed = true, isSplit = false)
+        val updates = mutableListOf<AutomaticDeviceScan.Progress>()
+        val report = AutomaticDeviceScan().run(context, includeSharedStorage = false, quickScan = true,
+            retryTargets = listOf(target), progress = updates::add)
+
+        assertTrue(report.quickScan)
+        assertEquals(1, report.hashed)
+        assertEquals(1, report.localClamavCompleted)
+        assertEquals(0, report.officialClamavCompleted)
+        assertEquals(1, report.incompleteReasons["clamav-official-deferred-quick-scan"])
+        assertFalse(updates.any { it.nativeStage == "CLAMAV_OFFICIAL" })
+    }
+
     @Test fun screenOffPolicyCompletesLocalChecksAndReportsDeferredOfficialRules() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val target = AutomaticDeviceScan.RetryTarget(java.io.File(context.applicationInfo.sourceDir),

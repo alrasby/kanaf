@@ -63,7 +63,8 @@ class AutomaticDeviceScan {
         val reusedChecks: Int = 0,
         val localClamavCompleted: Int = 0,
         val officialClamavCompleted: Int = 0,
-        val workerFailureReasons: Map<WorkerFailure, Int> = emptyMap()
+        val workerFailureReasons: Map<WorkerFailure, Int> = emptyMap(),
+        val quickScan: Boolean = false
     )
 
     companion object {
@@ -106,7 +107,8 @@ class AutomaticDeviceScan {
         limits: Limits = Limits(),
         retryTargets: List<RetryTarget>? = null,
         screenInteractive: () -> Boolean = { true },
-        deferOfficialOnResume: Boolean = false
+        deferOfficialOnResume: Boolean = false,
+        quickScan: Boolean = false
     ): Report {
         val start = SystemClock.elapsedRealtime()
         fun stopped() = cancelled() || Thread.currentThread().isInterrupted ||
@@ -130,8 +132,9 @@ class AutomaticDeviceScan {
         }
         try {
             return inspect(context, canReadShared, packages, applications != null, signatures, cache,
-                start, cancelled, ::stopped, progress, limits, retryTargets, screenInteractive,
-                deferOfficialOnResume)
+                start, cancelled, ::stopped, progress,
+                if (quickScan) limits.copy(nativeChecks = minOf(limits.nativeChecks, 12)) else limits,
+                retryTargets, screenInteractive, deferOfficialOnResume, quickScan)
         } finally {
             runCatching { cache?.close() }
         }
@@ -151,7 +154,8 @@ class AutomaticDeviceScan {
         limits: Limits,
         retryTargets: List<RetryTarget>?,
         screenInteractive: () -> Boolean,
-        deferOfficialOnResume: Boolean
+        deferOfficialOnResume: Boolean,
+        quickScan: Boolean
     ): Report {
         val allocation = NativeScanAllocation(limits.nativeChecks, canReadShared)
         val hashEngine = HashSignatureEngine(signatures,
@@ -227,6 +231,7 @@ class AutomaticDeviceScan {
                 emitProgress("deep")
                 val deferredOfficialReason = when {
                     !OfficialClamDatabase.bundled -> null
+                    quickScan -> "clamav-official-deferred-quick-scan"
                     deferOfficialOnResume -> "clamav-official-deferred-on-resume"
                     !screenInteractive() -> "clamav-official-deferred-screen-off"
                     else -> null
@@ -563,7 +568,7 @@ class AutomaticDeviceScan {
             recovery.yaraPaused, clamavCompleted, yaraCompleted, stopReason,
             (deferred + retryable).distinctBy { it.file.path },
             retryTargets != null, reusedChecks, localClamavCompleted, officialClamavCompleted,
-            failureReasons.toMap()
+            failureReasons.toMap(), quickScan
         )
     }
 }

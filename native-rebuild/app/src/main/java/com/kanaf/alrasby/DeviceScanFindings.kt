@@ -52,6 +52,8 @@ internal fun AutomaticDeviceScan.Report.summary(arabic: Boolean): String = build
         matches > 0 -> if (arabic) "راجع تطابقات التهديد" else "Review threat matches"
         structuralWarnings > 0 -> if (arabic) "راجع تحذيرات بنية الملفات" else "Review archive warnings"
         attempted == 0 -> if (arabic) "لم يُفحص أي ملف في هذه المحاولة" else "No files inspected in this attempt"
+        quickScan && stopReason == null ->
+            if (arabic) "انتهى الفحص السريع بالقواعد المحلية" else "Quick scan finished with local rules"
         incomplete > 0 || truncated || inventoryIssues > 0 ->
             if (arabic) "الفحص غير مكتمل" else "Scan incomplete"
         else -> if (arabic) "لا تطابقات مع القواعد المستخدمة" else "No matches in the rules checked"
@@ -59,6 +61,9 @@ internal fun AutomaticDeviceScan.Report.summary(arabic: Boolean): String = build
     appendLine(headline)
     appendLine(if (arabic) "اكتمل فحص $completed من $attempted ملفًا · فحص غير مكتمل: $incomplete"
         else "$completed of $attempted files fully inspected · Incomplete: $incomplete")
+    if (quickScan) appendLine(if (arabic)
+        "بصمات محسوبة: $hashed · محاولات الفحص المحلي: $nativeChecked. القاعدة الرسمية ضمن الفحص المعمّق."
+        else "Hashes calculated: $hashed · Local engine attempts: $nativeChecked. Deep scan uses the official database.")
     if (matches > 0 || structuralWarnings > 0) {
         appendLine(if (arabic) "تطابقات تهديد: $matches · تحذيرات بنيوية: $structuralWarnings"
             else "Threat matches: $matches · Archive warnings: $structuralWarnings")

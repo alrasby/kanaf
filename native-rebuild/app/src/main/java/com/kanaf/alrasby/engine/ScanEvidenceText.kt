@@ -27,6 +27,8 @@ object ScanEvidenceText {
             if (arabic) "تعذّر تنفيذ الطلب في خدمة الفحص" else "Scanner service could not process the request"
         "scanner-worker-unresponsive" ->
             if (arabic) "توقفت عملية الفحص عن الاستجابة" else "Scanner process stopped responding"
+        "clamav-official-deferred-quick-scan" ->
+            if (arabic) "القاعدة الرسمية متاحة في الفحص المعمّق" else "The official database is available in Deep scan"
         "clamav-official-deferred-screen-off" ->
             if (arabic) "أُجّل استخدام قاعدة ClamAV الرسمية أثناء إطفاء الشاشة" else "Official ClamAV check deferred while the screen was off"
         "clamav-official-deferred-on-resume" ->

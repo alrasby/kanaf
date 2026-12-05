@@ -54,8 +54,11 @@ class KanafUiNavigationTest {
     }
 
     @Test fun storageCleanupShowsReviewBeforeDelete() {
+        rule.onNodeWithTag("deep_device_scan").assertExists()
         rule.onNodeWithTag("open_storage_cleanup").performScrollTo().performClick()
-        rule.onNodeWithTag("review_scan_cache").assertExists()
+        rule.onNodeWithTag("review_device_folder").assertExists()
+        rule.onNodeWithTag("review_download_files").assertExists()
+        rule.onNodeWithTag("review_scan_cache").performScrollTo().assertExists()
         rule.onNodeWithTag("open_android_storage").assertExists()
         rule.onNodeWithTag("scan_cache_size").assertDoesNotExist()
         rule.onNodeWithTag("review_scan_cache").performClick()
