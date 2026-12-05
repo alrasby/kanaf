@@ -185,6 +185,19 @@ class KanafUiNavigationTest {
         }
     }
 
+    @Test fun securityReviewShowsPatchLockAndPermissionsTogether() {
+        rule.onNodeWithTag("nav_protection").performScrollTo().performClick()
+        rule.onNodeWithTag("open_security_review").performScrollTo().performClick()
+        rule.onNodeWithTag("device_security_review").assertExists()
+        rule.onNodeWithTag("device_security_patch").assertExists()
+        rule.onNodeWithTag("device_secure_lock").assertExists()
+        rule.onNodeWithTag("compare_sensitive_permissions").performScrollTo().performClick()
+        rule.waitUntil(20_000) {
+            rule.onAllNodes(androidx.compose.ui.test.hasTestTag("permission_review_scope"))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
     @Test fun connectionReviewShowsAnAndroidStatus() {
         rule.onNodeWithTag("nav_protection").performScrollTo().performClick()
         rule.onNodeWithTag("review_current_connection").performScrollTo().performClick()

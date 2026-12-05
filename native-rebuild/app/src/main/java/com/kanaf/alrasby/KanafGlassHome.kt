@@ -66,6 +66,7 @@ import androidx.lifecycle.repeatOnLifecycle
 private const val SCAN_TOOLS_PAGE = 10
 private const val DIAGNOSTICS_PAGE = 11
 private const val CLEANUP_PAGE = 12
+private const val SECURITY_REVIEW_PAGE = 13
 private val Teal = Color(0xFF146C70)
 private val Aqua = Color(0xFF3DDFB0)
 private val Night = Color(0xFF0A1729)
@@ -180,7 +181,13 @@ fun KanafGlassHome(
     var dnsLogError by remember { mutableStateOf("") }
     var page by remember { mutableIntStateOf(if (sharedText.isNullOrBlank()) 0 else 1) }
     // Android Back returns to the main screen instead of exiting from a subpage.
-    BackHandler(enabled = page != 0) { page = if (page == DIAGNOSTICS_PAGE) 5 else 0 }
+    BackHandler(enabled = page != 0) {
+        page = when (page) {
+            DIAGNOSTICS_PAGE -> 5
+            SECURITY_REVIEW_PAGE -> 8
+            else -> 0
+        }
+    }
     var linkInput by remember { mutableStateOf(sharedText.orEmpty()) }
     var linkReport by remember { mutableStateOf<LinkInspector.Report?>(null) }
     var confirmVaultSave by remember { mutableStateOf(false) }
@@ -1680,8 +1687,17 @@ fun KanafGlassHome(
                         }
                     }
                 }
+                if (page == SECURITY_REVIEW_PAGE) {
+                    GlassPanel(card, stroke) {
+                        DeviceSecurityReview(language = uiLanguage, busy = busy, onOpenApp = onOpenAppDetails)
+                    }
+                }
                 if (page == 8) {
                     GlassPanel(card, stroke) {
+                        Button(onClick = { page = SECURITY_REVIEW_PAGE },
+                            modifier = Modifier.fillMaxWidth().testTag("open_security_review")) {
+                            Text(tr("مراجعة إعدادات الحماية", "Review security settings"))
+                        }
                         ConnectionReview(arabic = arabic, ink = ink, secondary = secondary)
                     }
                     GlassPanel(card, stroke) {
