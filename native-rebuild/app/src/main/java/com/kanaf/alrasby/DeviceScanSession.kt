@@ -191,16 +191,21 @@ internal class DeviceScanController(private val application: Application) {
                         deferOfficialOnResume = deferOfficial,
                         quickScan = quick,
                         reuseCompletedTargets = reuseCompletedTargets,
-                        onPendingNativeChecks = { targets, inventoryComplete ->
+                        onPendingNativeChecks = { targets, canResumeFromQueue ->
                             if (targets.isNotEmpty() && running === request) {
                                 queued = ScanRetryQueue.Batch(includeSharedStorage, targets)
                                 val saved = runCatching { retryQueue.write(queued) }.isSuccess
-                                if (saved && inventoryComplete && !quick) {
+                                if (saved && canResumeFromQueue && !quick) {
                                     checkpoint.edit().putBoolean("native_inventory_saved", true).commit()
                                 }
                                 current.update { state ->
                                     if (running === request) state.copy(queued = queued) else state
                                 }
+                            }
+                        },
+                        onFirstFinding = {
+                            if (running === request && checkpoint.getBoolean("native_inventory_saved", false)) {
+                                checkpoint.edit().remove("native_inventory_saved").commit()
                             }
                         },
                         cancelled = cancellation::get, progress = { progress ->

@@ -129,7 +129,8 @@ class AutomaticDeviceScan {
         deferOfficialOnResume: Boolean = false,
         quickScan: Boolean = false,
         reuseCompletedTargets: Boolean = false,
-        onPendingNativeChecks: (List<RetryTarget>, Boolean) -> Unit = { _, _ -> }
+        onPendingNativeChecks: (List<RetryTarget>, Boolean) -> Unit = { _, _ -> },
+        onFirstFinding: () -> Unit = {}
     ): Report {
         val start = SystemClock.elapsedRealtime()
         fun stopped() = cancelled() || Thread.currentThread().isInterrupted ||
@@ -161,7 +162,7 @@ class AutomaticDeviceScan {
                 start, cancelled, ::stopped, progress,
                 limits.copy(nativeChecks = DeepScanBudget.limit(limits.nativeChecks, quickScan, retryTargets != null)),
                 retryTargets, screenInteractive, deferOfficialOnResume, quickScan, reuseCompletedTargets,
-                onPendingNativeChecks)
+                onPendingNativeChecks, onFirstFinding)
         } finally {
             runCatching { cache?.close() }
         }
@@ -185,7 +186,8 @@ class AutomaticDeviceScan {
         deferOfficialOnResume: Boolean,
         quickScan: Boolean,
         reuseCompletedTargets: Boolean,
-        onPendingNativeChecks: (List<RetryTarget>, Boolean) -> Unit
+        onPendingNativeChecks: (List<RetryTarget>, Boolean) -> Unit,
+        onFirstFinding: () -> Unit
     ): Report {
         val allocation = NativeScanAllocation(limits.nativeChecks, canReadShared)
         val hashEngine = HashSignatureEngine(signatures,
@@ -226,6 +228,10 @@ class AutomaticDeviceScan {
         var structuralWarnings = 0
         var truncated = false
         val findings = ArrayList<Finding>(16)
+        fun addFinding(finding: Finding) {
+            if (findings.isEmpty()) onFirstFinding()
+            if (findings.size < 20) findings.add(finding)
+        }
         val incompleteReasons = linkedMapOf<String, Int>()
         fun reason(text: String) { incompleteReasons[text.take(120)] = (incompleteReasons[text.take(120)] ?: 0) + 1 }
         val processed = HashSet<String>()
@@ -351,8 +357,7 @@ class AutomaticDeviceScan {
                     if (diagnosticOnly) testSamples++ else matched++
                     val match = consensus.detections.first().verdict
                         as AntivirusEngine.Verdict.Detected
-                    if (findings.size < 20) findings.add(
-                        Finding(display, match.threatName, true, consensus.detections.map { it.engineId }))
+                    addFinding(Finding(display, match.threatName, true, consensus.detections.map { it.engineId }))
                     // A confirmed detection may coexist with an unavailable engine.
                     // The report should still expose the incomplete coverage.
                     addIncomplete(consensus.incomplete)
@@ -366,10 +371,8 @@ class AutomaticDeviceScan {
                 is EngineConsensus.Decision.Inconclusive -> {
                     addIncomplete(consensus.incomplete)
                     if (consensus.reason != "scan-incomplete") issues.add(consensus.reason)
-                    if (consensus.uncorroboratedDetections.isNotEmpty() &&
-                        findings.size < 20) {
-                        findings.add(Finding(
-                            display, "File changed between engine scans; rescan required", false))
+                    if (consensus.uncorroboratedDetections.isNotEmpty()) {
+                        addFinding(Finding(display, "File changed between engine scans; rescan required", false))
                     }
                 }
             }
@@ -418,8 +421,7 @@ class AutomaticDeviceScan {
                         if (parsed.summary.unsafePaths > 0) {
                             structuralWarnings++
                             structuralWarning = true
-                            if (findings.size < 20) findings.add(
-                                Finding(display, "Unsafe APK archive paths", false))
+                            addFinding(Finding(display, "Unsafe APK archive paths", false))
                         }
                     is ApkStructureInspector.Result.Incomplete ->
                         issues.add("apk-structure-${parsed.reason}")
@@ -640,10 +642,12 @@ class AutomaticDeviceScan {
             }
         }
         if (retryTargets == null && !stopped()) {
-            val inventoryComplete = !truncated && inventoryIssues == 0 &&
+            // Findings live in the session report. Revisit the inventory following an interrupted
+            // scan with findings so the next report cannot silently drop their evidence.
+            val canResumeFromQueue = !truncated && inventoryIssues == 0 && findings.isEmpty() &&
                 (!includeSharedStorage || canReadShared)
             onPendingNativeChecks((nativeCandidates.map { it.target } + deferred + retryable)
-                .distinctBy { it.file.path }, inventoryComplete)
+                .distinctBy { it.file.path }, canResumeFromQueue)
         }
         nativeCandidates.forEach { candidate ->
             val deferredExtra = nativeChecked >= DeepScanBudget.BATCH_SIZE && !stopped() &&
