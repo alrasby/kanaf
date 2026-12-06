@@ -45,6 +45,19 @@ internal fun AutomaticDeviceScan.Report.detectionReport(arabic: Boolean): String
     findings.map { it.evidence(arabic) }.distinct().take(6).forEach { appendLine(it) }
 }
 
+internal fun AutomaticDeviceScan.Report.timingSummary(arabic: Boolean): String = buildString {
+    val seconds = (elapsedMillis + 999) / 1_000
+    appendLine(if (arabic) "مدة الفحص: ${seconds} ث" else "Scan duration: ${seconds} s")
+    firstNativeResultMillis?.let {
+        val first = (it + 999) / 1_000
+        appendLine(if (arabic) "أول نتيجة من المحركات خلال ${first} ث"
+            else "First engine result in ${first} s")
+    }
+    if (reusedLocalChecks > 0) appendLine(if (arabic)
+        "أُعيد استخدام الفحص المحلي لـ $reusedLocalChecks ملفًا · الفحص الرسمي مؤجّل."
+        else "Reused local checks for $reusedLocalChecks files · Official scan deferred.")
+}
+
 internal fun AutomaticDeviceScan.Report.summary(arabic: Boolean): String = buildString {
     val attempted = appApksAttempted + sharedFilesAttempted
     val completed = (attempted - incomplete).coerceAtLeast(0)
@@ -59,13 +72,7 @@ internal fun AutomaticDeviceScan.Report.summary(arabic: Boolean): String = build
         else -> if (arabic) "لا تطابقات مع القواعد المستخدمة" else "No matches in the rules checked"
     }
     appendLine(headline)
-    val seconds = (elapsedMillis + 999) / 1_000
-    appendLine(if (arabic) "مدة الفحص: ${seconds} ث" else "Scan duration: ${seconds} s")
-    firstNativeResultMillis?.let {
-        val first = (it + 999) / 1_000
-        appendLine(if (arabic) "أول نتيجة من المحركات خلال ${first} ث"
-            else "First engine result in ${first} s")
-    }
+    append(timingSummary(arabic))
     appendLine(if (arabic) "اكتمل فحص $completed من $attempted ملفًا · فحص غير مكتمل: $incomplete"
         else "$completed of $attempted files fully inspected · Incomplete: $incomplete")
     if (quickScan) appendLine(if (arabic)

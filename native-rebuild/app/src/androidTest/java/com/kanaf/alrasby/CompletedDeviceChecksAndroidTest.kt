@@ -20,16 +20,20 @@ class CompletedDeviceChecksAndroidTest {
         fun CompletedDeviceChecks.baseKey() = key(sha, apk = true, isSplit = false, structuralCheck = true)
         CompletedDeviceChecks(context, emptyMap()).use {
             assertFalse(it.contains(it.baseKey()))
+            it.record(it.localKey(it.baseKey()))
+            assertFalse(it.contains(it.baseKey()))
             it.record(it.baseKey())
         }
         CompletedDeviceChecks(context, emptyMap()).use {
             assertTrue(it.contains(it.baseKey()))
+            assertTrue(it.contains(it.localKey(it.baseKey())))
             assertFalse(it.contains(it.key(sha, apk = true, isSplit = true, structuralCheck = true)))
             assertFalse(it.contains(it.key(sha, apk = true, isSplit = false, structuralCheck = false)))
             assertFalse(it.contains(it.key("0".repeat(64), apk = true, isSplit = false, structuralCheck = true)))
         }
         CompletedDeviceChecks(context, mapOf(sha to "Publisher.Test.Rule")).use {
             assertFalse(it.contains(it.baseKey()))
+            assertFalse(it.contains(it.localKey(it.baseKey())))
         }
     }
 }

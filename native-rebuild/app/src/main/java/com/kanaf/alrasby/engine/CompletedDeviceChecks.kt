@@ -6,7 +6,7 @@ import android.database.sqlite.SQLiteOpenHelper
 import com.kanaf.alrasby.BuildConfig
 import java.security.MessageDigest
 
-/** Reuse only complete, finding-free inspections of the exact same file content. */
+/** Reuse finding-free inspections only within the scope that originally completed. */
 internal class CompletedDeviceChecks(context: Context, signatures: Map<String, String>) :
     SQLiteOpenHelper(context, "completed-device-checks.db", null, 1) {
     private val rules = MessageDigest.getInstance("SHA-256").apply {
@@ -30,6 +30,8 @@ internal class CompletedDeviceChecks(context: Context, signatures: Map<String, S
     fun key(sha: String, apk: Boolean, isSplit: Boolean, structuralCheck: Boolean) =
         "$rules:$sha:$apk:$isSplit:$structuralCheck"
 
+    fun localKey(fullKey: String) = "$fullKey:local"
+
     fun contains(key: String): Boolean = readableDatabase.rawQuery(
         "SELECT 1 FROM completed WHERE entry = ?", arrayOf(key)
     ).use { it.moveToFirst() }
@@ -46,3 +48,7 @@ internal class CompletedDeviceChecks(context: Context, signatures: Map<String, S
 
 internal fun AntivirusEngine.Verdict.NoKnownMatch.sameContent(other: AntivirusEngine.Verdict) =
     other is AntivirusEngine.Verdict.NoKnownMatch && sha256 == other.sha256
+
+internal fun AntivirusEngine.Verdict.NoKnownMatch.canReuseQuickCheck(native: NativeScannerBridge.Report) =
+    native.clamav == AntivirusEngine.Verdict.Incomplete("clamav-official-deferred-quick-scan") &&
+        native.localClamavSha256 == sha256 && sameContent(native.yaraX)

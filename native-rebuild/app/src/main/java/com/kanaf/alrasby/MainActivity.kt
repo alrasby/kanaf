@@ -316,6 +316,7 @@ private fun KanafScreen(
                             ".\n" +
                             "الفحوص المكتملة: ClamAV المحلي ${scan.localClamavCompleted} · قاعدة ClamAV الرسمية ${scan.officialClamavCompleted} · YARA-X ${scan.yaraCompleted}.\n" +
                             "أعيد استخدام نتيجة مكتملة لـ ${scan.reusedChecks} ملف بعد مطابقة البصمة والقواعد.\n" +
+                            scan.timingSummary(true) +
                             (if (scan.retryTargets.isNotEmpty())
                                 "عناصر في انتظار دفعات الفحص التالية: ${scan.retryTargets.size}.\n" else "") +
                             (if (ending.ar.isNotEmpty()) ending.ar + "\n" else "") +
@@ -345,6 +346,7 @@ private fun KanafScreen(
                             ".\n" +
                             "Completed checks: local ClamAV ${scan.localClamavCompleted} · official ClamAV database ${scan.officialClamavCompleted} · YARA-X ${scan.yaraCompleted}.\n" +
                             "Reused complete results for ${scan.reusedChecks} files with matching content and rules.\n" +
+                            scan.timingSummary(false) +
                             (if (scan.retryTargets.isNotEmpty())
                                 "Items queued for later scan batches: ${scan.retryTargets.size}.\n" else "") +
                             (if (ending.en.isNotEmpty()) ending.en + "\n" else "") +

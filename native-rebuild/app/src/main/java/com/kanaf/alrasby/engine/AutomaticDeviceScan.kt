@@ -67,7 +67,8 @@ class AutomaticDeviceScan {
         val workerFailureReasons: Map<WorkerFailure, Int> = emptyMap(),
         val quickScan: Boolean = false,
         val elapsedMillis: Long = 0,
-        val firstNativeResultMillis: Long? = null
+        val firstNativeResultMillis: Long? = null,
+        val reusedLocalChecks: Int = 0
     )
 
     companion object {
@@ -184,6 +185,7 @@ class AutomaticDeviceScan {
         var sharedAttempted = 0
         var hashed = 0
         var reusedChecks = 0
+        var reusedLocalChecks = 0
         var nativeChecked = 0
         var nativeReturned = 0
         var firstNativeResultMillis: Long? = null
@@ -306,6 +308,12 @@ class AutomaticDeviceScan {
                 ?: AntivirusEngine.Verdict.Incomplete(requireNotNull(skip))
             val yara = native?.yaraX
                 ?: AntivirusEngine.Verdict.Incomplete(requireNotNull(skip))
+            if (quickScan && issues.isEmpty() && native != null &&
+                hashVerdict is AntivirusEngine.Verdict.NoKnownMatch && hashVerdict.canReuseQuickCheck(native)) {
+                candidate.cacheKey?.let { key -> runCatching {
+                    cache?.let { it.record(it.localKey(key)) }
+                } }
+            }
             val hashedSha = when (hashVerdict) {
                 is AntivirusEngine.Verdict.Detected -> hashVerdict.sha256
                 is AntivirusEngine.Verdict.NoKnownMatch -> hashVerdict.sha256
@@ -375,10 +383,16 @@ class AutomaticDeviceScan {
             val key = (hashVerdict as? AntivirusEngine.Verdict.NoKnownMatch)?.let {
                 cache?.key(it.sha256, apk, isSplit, structuralCheck)
             }
-            if ((retryTargets == null || reuseCompletedTargets) && key != null && !stopped() &&
-                runCatching { cache?.contains(key) }.getOrNull() == true) {
-                reusedChecks++
-                return null
+            if ((retryTargets == null || reuseCompletedTargets) && key != null && cache != null && !stopped()) {
+                if (runCatching { cache.contains(key) }.getOrDefault(false)) {
+                    reusedChecks++
+                    return null
+                }
+                if (quickScan && runCatching { cache.contains(cache.localKey(key)) }.getOrDefault(false)) {
+                    reusedLocalChecks++
+                    issues.add("clamav-official-deferred-quick-scan")
+                    return null
+                }
             }
             var structuralWarning = false
             if (structuralCheck && !stopped()) {
@@ -413,7 +427,7 @@ class AutomaticDeviceScan {
             if (issues.isNotEmpty()) {
                 incomplete++
                 issues.forEach(::reason)
-                if ("native-budget-limit" in issues) {
+                if ("native-budget-limit" in issues || "clamav-official-deferred-quick-scan" in issues) {
                     deferred.add(target)
                 } else if (retryable.size < MAX_NATIVE_CHECKS && issues.any {
                     it !in setOf("copy-size-limit", "yara-input-size-limit", "retry-source-unavailable")
@@ -604,7 +618,8 @@ class AutomaticDeviceScan {
             recovery.yaraPaused, clamavCompleted, yaraCompleted, stopReason,
             (deferred + retryable).distinctBy { it.file.path },
             retryTargets != null, reusedChecks, localClamavCompleted, officialClamavCompleted,
-            failureReasons.toMap(), quickScan, SystemClock.elapsedRealtime() - start, firstNativeResultMillis
+            failureReasons.toMap(), quickScan, SystemClock.elapsedRealtime() - start, firstNativeResultMillis,
+            reusedLocalChecks
         )
     }
 }

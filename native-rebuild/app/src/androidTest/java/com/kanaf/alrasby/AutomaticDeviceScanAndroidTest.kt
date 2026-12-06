@@ -160,7 +160,41 @@ class AutomaticDeviceScanAndroidTest {
         assertFalse(updates.any { it.nativeStage == "CLAMAV_OFFICIAL" })
         val first = checkNotNull(report.firstNativeResultMillis)
         assertTrue(first in 0..report.elapsedMillis)
-        println("KanafScanTiming single-installed-apk quick firstEngineMs=$first totalMs=${report.elapsedMillis}")
+        InstrumentationRegistry.getInstrumentation().sendStatus(2, android.os.Bundle().apply {
+            putString("kanaf_timing", "single-installed-apk first_engine_ms=$first total_ms=${report.elapsedMillis}")
+        })
+    }
+
+    @Test fun repeatedQuickScanReusesLocalEvidenceButStillQueuesTheOfficialCheck() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val testApk = java.io.File(instrumentation.context.applicationInfo.sourceDir)
+        val target = AutomaticDeviceScan.RetryTarget(testApk, "Android test fixture",
+            installed = true, isSplit = false)
+        fun scan(quick: Boolean, reuse: Boolean, nativeChecks: Int = 1) =
+            AutomaticDeviceScan().run(context, includeSharedStorage = false, quickScan = quick,
+                retryTargets = listOf(target), reuseCompletedTargets = reuse,
+                limits = AutomaticDeviceScan.Limits(nativeChecks = nativeChecks))
+
+        val first = scan(quick = true, reuse = false)
+        assertEquals(1, first.localClamavCompleted)
+        assertEquals(1, first.yaraCompleted)
+        assertEquals(listOf(target), first.retryTargets)
+        val repeated = scan(quick = true, reuse = true)
+        assertEquals(1, repeated.hashed)
+        assertEquals(1, repeated.reusedLocalChecks)
+        assertEquals(0, repeated.nativeChecked)
+        assertEquals(0, repeated.reusedChecks)
+        assertEquals(1, repeated.incompleteReasons["clamav-official-deferred-quick-scan"])
+        assertEquals(listOf(target), repeated.retryTargets)
+        val deep = scan(quick = false, reuse = true, nativeChecks = 0)
+        assertEquals(0, deep.reusedLocalChecks)
+        assertEquals(0, deep.reusedChecks)
+        assertEquals(listOf(target), deep.retryTargets)
+        instrumentation.sendStatus(2, android.os.Bundle().apply {
+            putString("kanaf_timing", "same-apk bytes=${testApk.length()} fresh_ms=${first.elapsedMillis} " +
+                "reuse_ms=${repeated.elapsedMillis} fresh_native=${first.nativeChecked} reuse_native=${repeated.nativeChecked}")
+        })
     }
 
     @Test fun screenOffPolicyCompletesLocalChecksAndReportsDeferredOfficialRules() {
