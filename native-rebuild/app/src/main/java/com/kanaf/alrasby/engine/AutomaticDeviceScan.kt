@@ -129,7 +129,7 @@ class AutomaticDeviceScan {
         deferOfficialOnResume: Boolean = false,
         quickScan: Boolean = false,
         reuseCompletedTargets: Boolean = false,
-        onPendingNativeChecks: (List<RetryTarget>) -> Unit = {}
+        onPendingNativeChecks: (List<RetryTarget>, Boolean) -> Unit = { _, _ -> }
     ): Report {
         val start = SystemClock.elapsedRealtime()
         fun stopped() = cancelled() || Thread.currentThread().isInterrupted ||
@@ -157,7 +157,7 @@ class AutomaticDeviceScan {
             CompletedDeviceChecks(context, it).also { store -> runCatching { store.trim() } }
         }
         try {
-            return inspect(context, canReadShared, packages, applications != null, signatures, cache,
+            return inspect(context, canReadShared, includeSharedStorage, packages, applications != null, signatures, cache,
                 start, cancelled, ::stopped, progress,
                 limits.copy(nativeChecks = DeepScanBudget.limit(limits.nativeChecks, quickScan, retryTargets != null)),
                 retryTargets, screenInteractive, deferOfficialOnResume, quickScan, reuseCompletedTargets,
@@ -170,6 +170,7 @@ class AutomaticDeviceScan {
     private fun inspect(
         context: Context,
         canReadShared: Boolean,
+        includeSharedStorage: Boolean,
         packages: List<InstalledPackage>,
         inventoryAvailable: Boolean,
         signatures: Map<String, String>?,
@@ -184,7 +185,7 @@ class AutomaticDeviceScan {
         deferOfficialOnResume: Boolean,
         quickScan: Boolean,
         reuseCompletedTargets: Boolean,
-        onPendingNativeChecks: (List<RetryTarget>) -> Unit
+        onPendingNativeChecks: (List<RetryTarget>, Boolean) -> Unit
     ): Report {
         val allocation = NativeScanAllocation(limits.nativeChecks, canReadShared)
         val hashEngine = HashSignatureEngine(signatures,
@@ -206,6 +207,7 @@ class AutomaticDeviceScan {
         var nativeSharedAttempts = 0
         val pending = ArrayList<NativeCandidate>(limits.nativeChecks)
         val retryable = ArrayList<RetryTarget>(DeepScanBudget.BATCH_SIZE)
+        val interruptedWork = ArrayList<RetryTarget>()
         val deferred = ArrayList<RetryTarget>()
         var localClamavCompleted = 0
         var officialClamavCompleted = 0
@@ -440,7 +442,9 @@ class AutomaticDeviceScan {
             if (issues.isNotEmpty()) {
                 incomplete++
                 issues.forEach(::reason)
-                if ("native-budget-limit" in issues || "native-extension-deferred" in issues ||
+                if ("scan-stopped" in issues || ("scanner-interrupted" in issues && stopped())) {
+                    interruptedWork.add(target)
+                } else if ("native-budget-limit" in issues || "native-extension-deferred" in issues ||
                     "clamav-official-deferred-quick-scan" in issues) {
                     deferred.add(target)
                 } else {
@@ -636,7 +640,10 @@ class AutomaticDeviceScan {
             }
         }
         if (retryTargets == null && !stopped()) {
-            onPendingNativeChecks((nativeCandidates.map { it.target } + deferred + retryable).distinctBy { it.file.path })
+            val inventoryComplete = !truncated && inventoryIssues == 0 &&
+                (!includeSharedStorage || canReadShared)
+            onPendingNativeChecks((nativeCandidates.map { it.target } + deferred + retryable)
+                .distinctBy { it.file.path }, inventoryComplete)
         }
         nativeCandidates.forEach { candidate ->
             val deferredExtra = nativeChecked >= DeepScanBudget.BATCH_SIZE && !stopped() &&
@@ -662,7 +669,7 @@ class AutomaticDeviceScan {
             incompleteReasons.toMap(), testSamples, inventoryIssues, recovery.failures,
             recovery.mode == DeviceNativeScanRecovery.Mode.PAUSED, failureStages.toList(),
             recovery.yaraPaused, clamavCompleted, yaraCompleted, stopReason,
-            (deferred + retryable).distinctBy { it.file.path },
+            (interruptedWork + deferred + retryable).distinctBy { it.file.path },
             retryTargets != null, reusedChecks, localClamavCompleted, officialClamavCompleted,
             failureReasons.toMap(), quickScan, SystemClock.elapsedRealtime() - start, firstNativeResultMillis,
             reusedLocalChecks, refreshedQueuedApps, retryLimitsReached,

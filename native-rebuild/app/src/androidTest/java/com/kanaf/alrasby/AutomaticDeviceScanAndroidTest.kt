@@ -114,9 +114,11 @@ class AutomaticDeviceScanAndroidTest {
         val signatures = com.kanaf.alrasby.engine.SignatureRepository(context).loadScanSignatures().orEmpty()
         assertTrue("File scanning has bundled Android signatures", signatures.values.any { it.startsWith("Android.") })
         val updates = mutableListOf<AutomaticDeviceScan.Progress>()
+        var inventoryComplete: Boolean? = null
         val result = AutomaticDeviceScan().run(
             context, includeSharedStorage = false,
             progress = updates::add,
+            onPendingNativeChecks = { _, complete -> inventoryComplete = complete },
             limits = AutomaticDeviceScan.Limits(
                 apkFiles = 5, sharedFiles = 1, nativeChecks = 0,
                 durationMs = 20_000L, hashBytes = 16L * 1024 * 1024
@@ -129,6 +131,7 @@ class AutomaticDeviceScanAndroidTest {
         assertEquals("Native engine deliberately unavailable", 0, result.nativeChecked)
         assertTrue("Unavailable engine must not become clean", result.incomplete > 0)
         assertTrue("App-only QA must be bounded", result.appApksAttempted <= 5)
+        assertEquals("A capped inventory must keep inventory resumption available", false, inventoryComplete)
         assertTrue("Bounded scan must terminate",
             android.os.SystemClock.elapsedRealtime() - started < 35_000L)
         assertEquals("inventory", updates.first().phase)
@@ -232,12 +235,14 @@ class AutomaticDeviceScanAndroidTest {
     @Test fun pendingBatchRestoresInFreshControllerWithItsOriginalScope() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val store = ScanRetryQueue(context)
+        val prefs = context.getSharedPreferences("device_scan_checkpoint", 0)
         val previous = store.read()
         val target = AutomaticDeviceScan.RetryTarget(java.io.File(context.applicationInfo.sourceDir),
             context.packageName, installed = true, isSplit = false, packageName = context.packageName,
             packageUpdatedAt = 123L, timedEvidenceKey = "retained-time-limit")
         val expected = ScanRetryQueue.Batch(includeShared = false, targets = listOf(target))
         try {
+            prefs.edit().clear().putInt("attempted", 100).putString("phase", "deep").commit()
             store.write(expected)
             val restored = DeviceScanController(context.applicationContext as KanafApplication)
             restored.restoreInterruption(this)
@@ -246,8 +251,15 @@ class AutomaticDeviceScanAndroidTest {
                 kotlinx.coroutines.delay(20)
             }
             assertEquals(expected, restored.state.value.queued)
+            assertNull(restored.requestForResume().retryTargets)
+            prefs.edit().putBoolean("native_inventory_saved", true).commit()
+            assertEquals(expected.targets, restored.requestForResume().retryTargets)
+            assertTrue(restored.requestForResume().reuseCompletedTargets)
+            prefs.edit().putBoolean("shared", true).commit()
+            assertNull(restored.requestForResume().retryTargets)
         } finally {
             store.write(previous)
+            prefs.edit().clear().commit()
         }
     }
 

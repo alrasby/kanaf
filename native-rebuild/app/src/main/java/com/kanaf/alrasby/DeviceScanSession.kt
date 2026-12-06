@@ -108,12 +108,19 @@ internal class DeviceScanController(private val application: Application) {
         }
     }
 
-    fun resume() {
+    internal fun requestForResume(): Request {
         val sameScope = checkpoint.getBoolean("shared", false)
         val stage = current.value.interruption?.nativeStage ?: checkpoint.getString("native_stage", null)
-        start(sameScope, retryTargets = null, quick = checkpoint.getBoolean("quick", false),
-            deferOfficial = stage == "CLAMAV_OFFICIAL" || checkpoint.getBoolean("defer_official", false))
+        val quick = checkpoint.getBoolean("quick", false)
+        val saved = current.value.queued?.takeIf {
+            !quick && it.includeShared == sameScope && checkpoint.getBoolean("native_inventory_saved", false)
+        }
+        return Request(sameScope, saved?.targets,
+            deferOfficial = stage == "CLAMAV_OFFICIAL" || checkpoint.getBoolean("defer_official", false),
+            quick = quick, reuseCompletedTargets = saved != null)
     }
+
+    fun resume() = start(requestForResume())
 
     fun scanNextBatch() {
         val queued = current.value.queued ?: return
@@ -124,11 +131,14 @@ internal class DeviceScanController(private val application: Application) {
 
     fun start(includeSharedStorage: Boolean, retryTargets: List<AutomaticDeviceScan.RetryTarget>?,
               deferOfficial: Boolean = false, quick: Boolean = false,
-              reuseCompletedTargets: Boolean = false) {
+              reuseCompletedTargets: Boolean = false) =
+        start(Request(includeSharedStorage, retryTargets, deferOfficial, quick, reuseCompletedTargets))
+
+    private fun start(request: Request) {
         if (current.value.active) return
         cancellation.set(false)
         val previous = current.value
-        pending = Request(includeSharedStorage, retryTargets, deferOfficial, quick, reuseCompletedTargets)
+        pending = request
         current.value = State(active = true, progress = AutomaticDeviceScan.Progress(0, 0, "inventory"),
             queued = previous.queued)
         try {
@@ -157,10 +167,6 @@ internal class DeviceScanController(private val application: Application) {
             var queued = current.value.queued ?: retryQueue.read()
             val settings = if (quick) runCatching { DeviceSecurityAudit.readDevice(application) }.getOrNull() else null
             val result = try {
-                if (!retryTargets.isNullOrEmpty()) {
-                    queued = ScanRetryQueue.Batch(includeSharedStorage, retryTargets)
-                    runCatching { retryQueue.write(queued) }
-                }
                 checkpoint.edit().putInt("attempted", 0).putInt("pid", Process.myPid())
                     .putLong("started", System.currentTimeMillis()).putString("phase", "inventory")
                     .putString("build", BuildConfig.KANAF_BUILD_REVISION)
@@ -168,7 +174,12 @@ internal class DeviceScanController(private val application: Application) {
                     .putBoolean("shared", includeSharedStorage)
                     .putBoolean("quick", quick)
                     .putBoolean("defer_official", deferOfficial)
+                    .remove("native_inventory_saved")
                     .remove("native_stage").commit()
+                if (!retryTargets.isNullOrEmpty()) {
+                    queued = ScanRetryQueue.Batch(includeSharedStorage, retryTargets)
+                    runCatching { retryQueue.write(queued) }
+                }
                 var lastSaved = 0
                 var phase = "inventory"
                 var nativeStage: String? = null
@@ -180,10 +191,13 @@ internal class DeviceScanController(private val application: Application) {
                         deferOfficialOnResume = deferOfficial,
                         quickScan = quick,
                         reuseCompletedTargets = reuseCompletedTargets,
-                        onPendingNativeChecks = { targets ->
+                        onPendingNativeChecks = { targets, inventoryComplete ->
                             if (targets.isNotEmpty() && running === request) {
                                 queued = ScanRetryQueue.Batch(includeSharedStorage, targets)
-                                runCatching { retryQueue.write(queued) }
+                                val saved = runCatching { retryQueue.write(queued) }.isSuccess
+                                if (saved && inventoryComplete && !quick) {
+                                    checkpoint.edit().putBoolean("native_inventory_saved", true).commit()
+                                }
                                 current.update { state ->
                                     if (running === request) state.copy(queued = queued) else state
                                 }
