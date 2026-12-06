@@ -80,6 +80,7 @@ internal fun AutomaticDeviceScan.Report.summary(arabic: Boolean): String = build
             if (arabic) "الفحص غير مكتمل" else "Scan incomplete"
         else -> if (arabic) "لا تطابقات مع القواعد المستخدمة" else "No matches in the rules checked"
     }
+    if (targetedRetry) appendLine(if (arabic) "نتيجة الدفعة الحالية" else "Current batch result")
     appendLine(headline)
     append(timingSummary(arabic))
     appendLine(if (arabic) "اكتمل فحص $completed من $attempted ملفًا · فحص غير مكتمل: $incomplete"

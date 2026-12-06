@@ -124,6 +124,7 @@ internal fun KanafGlassHome(
     onPickFile: () -> Unit,
     deviceScanStatus: String,
     deviceScanSummary: String,
+    savedDeviceScanCoverage: String,
     deviceScanSettings: DeviceSecurityAudit.Device?,
     deviceScanFindings: List<AutomaticDeviceScan.Finding>,
     pendingDeviceScanItems: Int,
@@ -501,7 +502,8 @@ internal fun KanafGlassHome(
                             color = secondary, style = supportingDescriptionStyle
                         )
                     }
-                    if ((deviceScanStatus.isNotBlank() || pendingDeviceScanItems > 0) && !deviceScanActive) {
+                    if ((deviceScanStatus.isNotBlank() || pendingDeviceScanItems > 0 ||
+                            savedDeviceScanCoverage.isNotBlank()) && !deviceScanActive) {
                         GlassPanel(card, stroke) {
                             Text(tr("نتيجة الفحص", "Scan result"),
                                 color = ink, fontWeight = FontWeight.Bold,
@@ -543,6 +545,10 @@ internal fun KanafGlassHome(
                                         style = MaterialTheme.typography.bodySmall)
                                 }
                             }
+                            if (savedDeviceScanCoverage.isNotBlank()) {
+                                Text(savedDeviceScanCoverage, color = secondary, style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.testTag("saved_device_scan_coverage"))
+                            }
                             onRetryIncompleteScan?.let { retry ->
                                 Text(tr(
                                     "عناصر تنتظر إعادة الفحص: $pendingDeviceScanItems",
@@ -564,7 +570,7 @@ internal fun KanafGlassHome(
                                     Text(tr("فتح إعدادات كنف لمراجعة البطارية", "Open Kanaf settings to review battery use"))
                                 }
                             }
-                            if (detailsOpen || deviceScanSummary.isBlank()) {
+                            if (deviceScanStatus.isNotBlank() && (detailsOpen || deviceScanSummary.isBlank())) {
                                 Text(deviceScanStatus, color = secondary, style = MaterialTheme.typography.bodySmall)
                             }
                             if (deviceScanSummary.isNotBlank()) {

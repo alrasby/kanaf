@@ -8,6 +8,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.kanaf.alrasby.engine.AutomaticDeviceScan
+import com.kanaf.alrasby.engine.ProtectionHealth
 import com.kanaf.alrasby.engine.ScanRetryQueue
 import org.junit.Assert.*
 import org.junit.Test
@@ -22,6 +23,39 @@ import kotlin.coroutines.EmptyCoroutineContext
  */
 @RunWith(AndroidJUnit4::class)
 class AutomaticDeviceScanAndroidTest {
+    @Test fun savedCoverageSeparatesWholeScopeAndFollowUpCounts() {
+        val target = InstrumentationRegistry.getInstrumentation().targetContext
+        val isolated = object : android.content.ContextWrapper(target) {
+            override fun getSharedPreferences(name: String, mode: Int) =
+                super.getSharedPreferences("coverage_test_$name", mode)
+        }
+        val preferences = isolated.getSharedPreferences("kanaf_protection_health", 0)
+        preferences.edit().clear().putLong("last_scan", 1L).putInt("matches", 2).commit()
+        try {
+            assertTrue(ProtectionHealth.scanCoverageSummary(isolated, false).contains("unrecorded scope"))
+            val deep = AutomaticDeviceScan.Report(installedApps = 120, appApksAttempted = 120,
+                sharedFilesAttempted = 0, hashed = 120, nativeChecked = 105, matches = 2,
+                incomplete = 15, structuralWarnings = 0, truncated = true,
+                sharedStorageGranted = false, signaturesReady = true,
+                findings = listOf(AutomaticDeviceScan.Finding("private-file.apk", "Example", true)))
+            ProtectionHealth.recordScan(isolated, deep)
+            ProtectionHealth.recordScan(isolated, deep.copy(appApksAttempted = 5, hashed = 5, nativeChecked = 4,
+                matches = 0, incomplete = 1, truncated = false, findings = emptyList(), targetedRetry = true))
+            val saved = ProtectionHealth.scanCoverageSummary(isolated, false)
+            assertTrue(saved.contains("105 of 120 fully inspected · 15 incomplete · 2 matches"))
+            assertTrue(saved.contains("4 of 5 fully inspected · 1 incomplete · 0 matches"))
+            assertTrue(saved.contains("outside this attempt's coverage"))
+            assertFalse(saved.contains("private-file.apk"))
+            assertFalse(ProtectionHealth.scanCoverageSummary(isolated, false, includeBatch = false).contains("follow-up"))
+            ProtectionHealth.recordScan(isolated, deep.copy(quickScan = true))
+            val refreshed = ProtectionHealth.scanCoverageSummary(isolated, false)
+            assertTrue(refreshed.contains("Last quick scan"))
+            assertFalse(refreshed.contains("Last follow-up"))
+        } finally {
+            preferences.edit().clear().commit()
+        }
+    }
+
     @Test fun activeDeviceScanKeepsItsOwnerAfterActivityRecreation() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             lateinit var session: DeviceScanSession

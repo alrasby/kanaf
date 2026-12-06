@@ -229,7 +229,7 @@ internal class DeviceScanController(private val application: Application) {
                 queued = report.retryTargets.takeIf { it.isNotEmpty() }
                     ?.let { ScanRetryQueue.Batch(includeSharedStorage, it) }
                 runCatching { retryQueue.write(queued) }
-                ProtectionHealth.recordScan(application, report.matches, report.incomplete)
+                ProtectionHealth.recordScan(application, report)
                 if (report.stopReason != AutomaticDeviceScan.StopReason.TIME_LIMIT || retryTargets != null) {
                     checkpoint.edit().clear().commit()
                 } else {

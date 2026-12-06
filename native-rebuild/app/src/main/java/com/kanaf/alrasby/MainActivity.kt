@@ -173,6 +173,13 @@ private fun KanafScreen(
     }
     var otherTaskBusy by remember { mutableStateOf(false) }
     val deviceScanState by deviceScan.state.collectAsState()
+    val savedDeviceScanCoverage by produceState("", activity, arabic, deviceScanState.result) {
+        val report = deviceScanState.result?.getOrNull()
+        value = if (report?.targetedRetry == false) "" else withContext(Dispatchers.IO) {
+            com.kanaf.alrasby.engine.ProtectionHealth.scanCoverageSummary(activity, arabic,
+                includeBatch = report == null)
+        }
+    }
     val automaticScanActive = deviceScanState.active
     val busy = otherTaskBusy || automaticScanActive
     var selfTestStatus by remember { mutableStateOf(KanafMessage.EMPTY) }
@@ -1203,9 +1210,12 @@ private fun KanafScreen(
         onImportSignedFeed = { if (!busy && trustedFeed.configured())
             feedPicker.launch(arrayOf("application/zip", "application/octet-stream")) },
         onShareReport = {
-            if ((hasScanReport || deviceScanStatus.ar.isNotBlank()) && !busy) {
-                val currentReport = if (deviceScanStatus.ar.isNotBlank()) deviceScanStatus.displayed(uiLanguage)
-                    else status.displayed(uiLanguage)
+            if ((hasScanReport || deviceScanStatus.ar.isNotBlank() || savedDeviceScanCoverage.isNotBlank()) && !busy) {
+                val currentReport = when {
+                    deviceScanStatus.ar.isNotBlank() -> deviceScanStatus.displayed(uiLanguage)
+                    hasScanReport -> status.displayed(uiLanguage)
+                    else -> ""
+                }
                 scope.launch {
                     val report = withContext(Dispatchers.IO) {
                         runCatching {
@@ -1379,6 +1389,7 @@ private fun KanafScreen(
         onPickFile = { picker.launch(arrayOf("*/*")) },
         deviceScanStatus = deviceScanStatus.displayed(uiLanguage),
         deviceScanSummary = deviceScanState.result?.getOrNull()?.summary(arabic).orEmpty(),
+        savedDeviceScanCoverage = savedDeviceScanCoverage,
         deviceScanSettings = deviceScanState.settings,
         deviceScanFindings = deviceScanState.result?.getOrNull()?.priorityFindings().orEmpty(),
         pendingDeviceScanItems = deviceScanState.queued?.targets?.size ?: 0,

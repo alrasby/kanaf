@@ -10,9 +10,56 @@ import java.util.concurrent.TimeUnit
 
 object ProtectionHealth {
     private fun prefs(context: Context) = context.getSharedPreferences("kanaf_protection_health", Context.MODE_PRIVATE)
-    fun recordScan(context: Context, matches: Int, incomplete: Int) {
-        prefs(context).edit().putLong("last_scan", System.currentTimeMillis())
-            .putInt("matches", matches).putInt("incomplete", incomplete).apply()
+    internal fun recordScan(context: Context, report: AutomaticDeviceScan.Report) {
+        val prefix = if (report.targetedRetry) "batch_" else "inventory_"
+        val edit = prefs(context).edit()
+            .putLong(prefix + "time", System.currentTimeMillis())
+            .putInt(prefix + "attempted", report.appApksAttempted + report.sharedFilesAttempted)
+            .putInt(prefix + "matches", report.matches)
+            .putInt(prefix + "incomplete", report.incomplete)
+            .putInt(prefix + "pending", report.retryTargets.size)
+            .putBoolean(prefix + "scope_limited", report.truncated || report.inventoryIssues > 0)
+        if (!report.targetedRetry) {
+            edit.putBoolean("inventory_quick", report.quickScan).remove("batch_time")
+        }
+        edit.apply()
+    }
+
+    /** Saved reports are snapshots; repeat visits to a file must not inflate totals. */
+    internal fun scanCoverageSummary(context: Context, arabic: Boolean, includeBatch: Boolean = true): String {
+        val store = prefs(context)
+        fun tr(ar: String, en: String) = if (arabic) ar else en
+        fun entry(prefix: String, label: String): String? {
+            val time = store.getLong(prefix + "time", 0)
+            if (time <= 0) return null
+            val date = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,
+                java.text.DateFormat.SHORT).format(java.util.Date(time))
+            val attempted = store.getInt(prefix + "attempted", 0)
+            val incomplete = store.getInt(prefix + "incomplete", 0)
+            val completed = (attempted - incomplete).coerceAtLeast(0)
+            val matches = store.getInt(prefix + "matches", 0)
+            val pending = store.getInt(prefix + "pending", 0)
+            val scope = if (store.getBoolean(prefix + "scope_limited", false))
+                tr("\nبقيت عناصر خارج نطاق هذه المحاولة.", "\nSome items were outside this attempt's coverage.")
+            else ""
+            return "$label · $date\n" + tr(
+                "اكتمل فحص $completed من $attempted · غير مكتمل $incomplete · تطابقات $matches · في الانتظار عند الحفظ $pending",
+                "$completed of $attempted fully inspected · $incomplete incomplete · $matches matches · $pending pending at save"
+            ) + scope
+        }
+        val inventoryLabel = if (store.getBoolean("inventory_quick", false))
+            tr("آخر فحص سريع", "Last quick scan")
+        else tr("آخر فحص معمّق", "Last deep scan")
+        val inventory = entry("inventory_", inventoryLabel) ?: store.getLong("last_scan", 0)
+            .takeIf { it > 0 }?.let {
+                val matches = store.getInt("matches", 0)
+                val incomplete = store.getInt("incomplete", 0)
+                tr("نتيجة سابقة بنطاق غير مسجّل · تطابقات $matches · غير مكتمل $incomplete",
+                    "Earlier result with unrecorded scope · $matches matches · $incomplete incomplete")
+            }
+        return listOfNotNull(inventory,
+            if (includeBatch) entry("batch_", tr("آخر دفعة متابعة", "Last follow-up batch")) else null)
+            .joinToString("\n\n")
     }
     fun checkedUpdates(context: Context) {
         prefs(context).edit().putLong("last_update_check", System.currentTimeMillis()).apply()
@@ -136,8 +183,7 @@ object ProtectionHealth {
                 date(store.getLong("last_domain_check", 0)) +
                 (domainCheckFailure?.let { "\n⚠ $it · " + date(store.getLong("last_domain_attempt", 0)) } ?: ""),
             tr("التحديث اليومي التلقائي", "Automatic daily updates") + ": " + state(autoUpdateEnabled(context)),
-            tr("آخر فحص للجهاز", "Last device scan") + ": " + date(store.getLong("last_scan", 0)),
-            tr("تطابقات / فحوص غير مكتملة", "Matches / incomplete checks") + ": ${store.getInt("matches", 0)} / ${store.getInt("incomplete", 0)}",
+            scanCoverageSummary(context, arabic).ifBlank { tr("لم يُسجّل فحص للجهاز.", "No device scan recorded.") },
             tr("حماية DNS تعمل الآن", "DNS protection currently running") + ": " + state(KanafDnsVpnService.isRunning()),
             tr("مراقبة التثبيت مفعلة", "Install scanning enabled") + ": " + state(ProtectionControl.installWatchEnabled(context)),
             tr("مراجعة تغيّر التطبيقات في الخلفية", "Background installation inventory") + ": " + ProtectionControl.inventoryStatus(context),
