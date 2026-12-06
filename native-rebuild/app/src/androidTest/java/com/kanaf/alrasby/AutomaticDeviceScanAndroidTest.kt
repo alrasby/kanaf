@@ -234,7 +234,8 @@ class AutomaticDeviceScanAndroidTest {
         val store = ScanRetryQueue(context)
         val previous = store.read()
         val target = AutomaticDeviceScan.RetryTarget(java.io.File(context.applicationInfo.sourceDir),
-            context.packageName, installed = true, isSplit = false)
+            context.packageName, installed = true, isSplit = false, packageName = context.packageName,
+            packageUpdatedAt = 123L)
         val expected = ScanRetryQueue.Batch(includeShared = false, targets = listOf(target))
         try {
             store.write(expected)
@@ -248,6 +249,24 @@ class AutomaticDeviceScanAndroidTest {
         } finally {
             store.write(previous)
         }
+    }
+
+    @Test fun retryFindsCurrentApkWhenQueuedPackageHasBeenUpdated() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val outdated = AutomaticDeviceScan.RetryTarget(java.io.File(context.cacheDir, "old-base.apk"),
+            context.packageName, installed = true, isSplit = false, packageName = context.packageName,
+            packageUpdatedAt = 123L)
+        val outside = AutomaticDeviceScan.RetryTarget(java.io.File(context.cacheDir, "old-download.apk"),
+            "Old download", installed = false, isSplit = false)
+        val report = AutomaticDeviceScan().run(context, includeSharedStorage = false,
+            retryTargets = listOf(outdated, outside), limits = AutomaticDeviceScan.Limits(nativeChecks = 0))
+
+        assertEquals(1, report.refreshedQueuedApps)
+        assertTrue(report.hashed > 0)
+        assertTrue(report.retryTargets.none { it.file == outdated.file })
+        assertTrue(report.retryTargets.any { it.file.path == context.applicationInfo.sourceDir })
+        assertTrue(outside in report.retryTargets)
+        assertEquals(1, report.incompleteReasons["retry-storage-unavailable"])
     }
 
     @Test fun targetedRetryChecksOnlyItsSelectedInstalledApk() {

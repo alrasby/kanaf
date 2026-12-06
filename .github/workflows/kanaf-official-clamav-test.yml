@@ -30,7 +30,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
-      KANAF_VERSION_CODE: '20'
+      KANAF_VERSION_CODE: '21'
       KANAF_PUBLISHER_HASH_FEED_URL: https://raw.githubusercontent.com/alrasby/kanaf/publisher-feeds/signatures.zip
       KANAF_PUBLISHER_DOMAIN_FEED_URL: https://raw.githubusercontent.com/alrasby/kanaf/publisher-feeds/domains.zip
     steps:

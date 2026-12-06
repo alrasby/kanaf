@@ -56,6 +56,9 @@ internal fun AutomaticDeviceScan.Report.timingSummary(arabic: Boolean): String =
     if (reusedLocalChecks > 0) appendLine(if (arabic)
         "أُعيد استخدام الفحص المحلي لـ $reusedLocalChecks ملفًا · الفحص الرسمي مؤجّل."
         else "Reused local checks for $reusedLocalChecks files · Official scan deferred.")
+    if (refreshedQueuedApps > 0) appendLine(if (arabic)
+        "حُدّثت دفعة الفحص بالحزم الحالية لـ $refreshedQueuedApps تطبيقًا."
+        else "Refreshed queued packages for $refreshedQueuedApps updated apps.")
 }
 
 internal fun AutomaticDeviceScan.Report.summary(arabic: Boolean): String = buildString {

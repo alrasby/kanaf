@@ -22,10 +22,18 @@ import java.util.ArrayDeque
  */
 class AutomaticDeviceScan {
     enum class StopReason { CANCELLED, TIME_LIMIT, COVERAGE_LIMIT }
-    data class RetryTarget(val file: File, val display: String, val installed: Boolean, val isSplit: Boolean)
+    data class RetryTarget(
+        val file: File, val display: String, val installed: Boolean, val isSplit: Boolean,
+        val packageName: String? = null, val packageUpdatedAt: Long? = null
+    )
+    private data class InstalledPackage(val app: ApplicationInfo, val updatedAt: Long) {
+        fun targets() = (listOfNotNull(app.sourceDir) + app.splitSourceDirs.orEmpty()).distinct().map { path ->
+            RetryTarget(File(path), app.packageName.take(96), true, path != app.sourceDir, app.packageName, updatedAt)
+        }
+    }
     private data class NativeCandidate(
-        val file: File, val display: String, val installed: Boolean,
-        val hashVerdict: AntivirusEngine.Verdict, val issues: MutableSet<String>, val isSplit: Boolean,
+        val target: RetryTarget,
+        val hashVerdict: AntivirusEngine.Verdict, val issues: MutableSet<String>,
         val cacheKey: String?
     )
     data class Finding(
@@ -68,7 +76,8 @@ class AutomaticDeviceScan {
         val quickScan: Boolean = false,
         val elapsedMillis: Long = 0,
         val firstNativeResultMillis: Long? = null,
-        val reusedLocalChecks: Int = 0
+        val reusedLocalChecks: Int = 0,
+        val refreshedQueuedApps: Int = 0
     )
 
     companion object {
@@ -136,11 +145,10 @@ class AutomaticDeviceScan {
         // Spend the initial content-scan budget on user-installed/updated apps.
         // The deep scan also reaches factory packages within the visible scope.
         val packages = applications.orEmpty()
-            .mapNotNull { info -> info.applicationInfo?.let { it to info.lastUpdateTime } }
-            .filter { (app, _) -> retryTargets != null || !quickScan || preferredApp(app.flags) }
-            .sortedWith(compareBy<Pair<ApplicationInfo, Long>> { !preferredApp(it.first.flags) }
-                .thenByDescending { it.second }.thenBy { it.first.packageName })
-            .map { it.first }
+            .mapNotNull { info -> info.applicationInfo?.let { InstalledPackage(it, info.lastUpdateTime) } }
+            .filter { retryTargets != null || !quickScan || preferredApp(it.app.flags) }
+            .sortedWith(compareBy<InstalledPackage> { !preferredApp(it.app.flags) }
+                .thenByDescending { it.updatedAt }.thenBy { it.app.packageName })
         progress(Progress(0, packages.size, "apps"))
         val signatures = SignatureRepository(context).loadScanSignatures()
         val cache = signatures?.let {
@@ -160,7 +168,7 @@ class AutomaticDeviceScan {
     private fun inspect(
         context: Context,
         canReadShared: Boolean,
-        packages: List<android.content.pm.ApplicationInfo>,
+        packages: List<InstalledPackage>,
         inventoryAvailable: Boolean,
         signatures: Map<String, String>?,
         cache: CompletedDeviceChecks?,
@@ -186,6 +194,7 @@ class AutomaticDeviceScan {
         var hashed = 0
         var reusedChecks = 0
         var reusedLocalChecks = 0
+        var refreshedQueuedApps = 0
         var nativeChecked = 0
         var nativeReturned = 0
         var firstNativeResultMillis: Long? = null
@@ -247,7 +256,8 @@ class AutomaticDeviceScan {
         }
 
         fun complete(candidate: NativeCandidate, unavailable: String? = null) {
-            val (file, display, _, hashVerdict, issues) = candidate
+            val (target, hashVerdict, issues) = candidate
+            val (file, display) = target
             val skip = when {
                 stopped() -> "scan-stopped"
                 unavailable != null -> unavailable
@@ -256,7 +266,7 @@ class AutomaticDeviceScan {
             }
             val native = if (skip == null) {
                 nativeChecked++
-                if (candidate.installed) nativeInstalledAttempts++ else nativeSharedAttempts++
+                if (target.installed) nativeInstalledAttempts++ else nativeSharedAttempts++
                 emitProgress("deep")
                 val deferredOfficialReason = when {
                     !OfficialClamDatabase.bundled -> null
@@ -360,8 +370,8 @@ class AutomaticDeviceScan {
             }
         }
 
-        fun record(file: File, display: String, installedApp: Boolean, isSplit: Boolean,
-                   issues: MutableSet<String>): NativeCandidate? {
+        fun record(target: RetryTarget, issues: MutableSet<String>): NativeCandidate? {
+            val (file, display, installedApp, isSplit) = target
             val apk = installedApp || file.name.endsWith(".apk", ignoreCase = true)
             val archived = apk || file.name.endsWith(".zip", ignoreCase = true)
             if (stopped()) { truncated = true; issues.add("scan-stopped"); return null }
@@ -411,7 +421,7 @@ class AutomaticDeviceScan {
                     null -> issues.add("apk-structure-incomplete")
                 }
             }
-            val candidate = NativeCandidate(file, display, installedApp, hashVerdict, issues, isSplit, key.takeUnless { structuralWarning })
+            val candidate = NativeCandidate(target, hashVerdict, issues, key.takeUnless { structuralWarning })
             val unavailable = when {
                 file.length() > NativeScannerBridge.inputLimit -> "copy-size-limit"
                 retryTargets != null && pending.size >= limits.nativeChecks -> "native-budget-limit"
@@ -435,10 +445,11 @@ class AutomaticDeviceScan {
             }
         }
 
-        fun recordOrCountFailure(file: File, display: String, installedApp: Boolean, isSplit: Boolean = false) {
+        fun recordOrCountFailure(target: RetryTarget) {
+            val file = target.file
             val issues = linkedSetOf<String>()
             val candidate = try {
-                record(file, display, installedApp, isSplit, issues)
+                record(target, issues)
             } catch (_: java.io.IOException) {
                 issues.add("file-read-failed")
                 null
@@ -446,7 +457,7 @@ class AutomaticDeviceScan {
                 issues.add("file-read-failed")
                 null
             }
-            if (candidate == null) countIssues(issues, RetryTarget(file, display, installedApp, isSplit))
+            if (candidate == null) countIssues(issues, target)
             else pending.add(candidate)
             // Show the first local engine result before a cold official database load.
             // This probe remains queued for normal coverage and is counted only once.
@@ -463,11 +474,27 @@ class AutomaticDeviceScan {
         }
 
         if (retryTargets != null) {
-            val installedPaths = packages.flatMap { listOfNotNull(it.sourceDir) + it.splitSourceDirs.orEmpty() }.toSet()
+            val queuedPackages = retryTargets.asSequence().filter { it.installed }.mapNotNull { it.packageName }.toSet()
+            val livePackages = packages.filter { it.app.packageName in queuedPackages }
+                .associate { it.app.packageName to it.targets() }
+            val installedPaths = packages.flatMap { listOfNotNull(it.app.sourceDir) + it.app.splitSourceDirs.orEmpty() }.toSet()
+            val replacements = retryTargets.asSequence().filter { it.installed }.mapNotNull { target ->
+                val name = target.packageName ?: return@mapNotNull null
+                val live = livePackages[name].orEmpty()
+                if (live.isNotEmpty() && live.none { it.file == target.file &&
+                        (target.packageUpdatedAt == null || it.packageUpdatedAt == target.packageUpdatedAt) }) name
+                else null
+            }.toSet()
+            refreshedQueuedApps = replacements.size
+            val refreshed = packages.filter { it.app.packageName in replacements }
+                .flatMap { livePackages.getValue(it.app.packageName) }
             val root = if (canReadShared) runCatching {
                 Environment.getExternalStorageDirectory().canonicalFile
             }.getOrNull() else null
-            val remaining = retryTargets.distinctBy { it.file.path }.take(MAX_RETRY_TARGETS)
+            val ordered = (refreshed + retryTargets.filterNot { it.installed && it.packageName in replacements })
+                .distinctBy { it.file.path }
+            val remaining = ordered.take(MAX_RETRY_TARGETS)
+            if (ordered.size > remaining.size) truncated = true
             val selected = remaining.take(MAX_NATIVE_CHECKS)
             deferred.addAll(remaining.drop(selected.size))
             for ((index, target) in selected.withIndex()) {
@@ -477,7 +504,18 @@ class AutomaticDeviceScan {
                 }
                 if (target.installed) apkAttempted++ else sharedAttempted++
                 notifyProgress(if (target.installed) "apps" else "files")
-                val allowed = if (target.installed) target.file.path in installedPaths else {
+                val temporarilyUnavailable = (target.installed && !inventoryAvailable) ||
+                    (!target.installed && root == null)
+                if (temporarilyUnavailable) {
+                    incomplete++
+                    reason(if (target.installed) "retry-inventory-unavailable" else "retry-storage-unavailable")
+                    deferred.add(target)
+                    continue
+                }
+                val allowed = if (target.installed) {
+                    target.packageName?.let { name -> livePackages[name].orEmpty().any { it.file == target.file } }
+                        ?: (target.file.path in installedPaths)
+                } else {
                     root != null && runCatching {
                         val path = target.file.canonicalPath
                         val prefix = root.path + File.separator
@@ -486,7 +524,7 @@ class AutomaticDeviceScan {
                             !relative.startsWith("android/data/") && !relative.startsWith("android/obb/")
                     }.getOrDefault(false)
                 }
-                if (allowed) recordOrCountFailure(target.file, target.display, target.installed, target.isSplit)
+                if (allowed) recordOrCountFailure(target)
                 else countIssues(setOf("retry-source-unavailable"), target)
             }
         } else {
@@ -495,21 +533,20 @@ class AutomaticDeviceScan {
                     truncated = true
                     break
                 }
-                val apkPaths = (listOfNotNull(app.sourceDir) +
-                    (app.splitSourceDirs?.toList() ?: emptyList())).distinct()
-                if (apkPaths.isEmpty()) {
+                val targets = app.targets()
+                if (targets.isEmpty()) {
                     inventoryIssues++
                     continue
                 }
-                for (path in apkPaths) {
+                for (target in targets) {
                     if (stopped() || apkAttempted >= limits.apkFiles) {
                         truncated = true
                         break
                     }
-                    if (!processed.add(path)) continue
+                    if (!processed.add(target.file.path)) continue
                     apkAttempted++
                     notifyProgress("apps")
-                    recordOrCountFailure(File(path), app.packageName.take(96), true, isSplit = path != app.sourceDir)
+                    recordOrCountFailure(target)
                 }
             }
 
@@ -568,7 +605,8 @@ class AutomaticDeviceScan {
                                     if (entry.name.endsWith(".apk", ignoreCase = true))
                                         storedApksAttempted++
                                     notifyProgress("files")
-                                    recordOrCountFailure(File(canonical), entry.name.replace('\n', ' ').take(90), false)
+                                    recordOrCountFailure(RetryTarget(File(canonical),
+                                        entry.name.replace('\n', ' ').take(90), false, false))
                                 }
                             }
                         } catch (_: java.io.IOException) {
@@ -586,20 +624,17 @@ class AutomaticDeviceScan {
         // Within the reserved budgets, run installed apps (newest first), then shared archives.
         val nativeCandidates = pending.sortedBy { candidate ->
             when {
-                candidate.installed -> 0
-                candidate.file.extension.equals("apk", true) || candidate.file.extension.equals("zip", true) -> 1
+                candidate.target.installed -> 0
+                candidate.target.file.extension.equals("apk", true) || candidate.target.file.extension.equals("zip", true) -> 1
                 else -> 2
             }
         }
         if (retryTargets == null && !stopped()) {
-            onPendingNativeChecks((nativeCandidates.map { candidate ->
-                RetryTarget(candidate.file, candidate.display, candidate.installed, candidate.isSplit)
-            } + deferred + retryable).distinctBy { it.file.path })
+            onPendingNativeChecks((nativeCandidates.map { it.target } + deferred + retryable).distinctBy { it.file.path })
         }
         nativeCandidates.forEach { candidate ->
             complete(candidate)
-            countIssues(candidate.issues, RetryTarget(candidate.file, candidate.display,
-                candidate.installed, candidate.isSplit))
+            countIssues(candidate.issues, candidate.target)
         }
         val stopReason = when {
             cancelled() || Thread.currentThread().isInterrupted -> StopReason.CANCELLED
@@ -619,7 +654,7 @@ class AutomaticDeviceScan {
             (deferred + retryable).distinctBy { it.file.path },
             retryTargets != null, reusedChecks, localClamavCompleted, officialClamavCompleted,
             failureReasons.toMap(), quickScan, SystemClock.elapsedRealtime() - start, firstNativeResultMillis,
-            reusedLocalChecks
+            reusedLocalChecks, refreshedQueuedApps
         )
     }
 }

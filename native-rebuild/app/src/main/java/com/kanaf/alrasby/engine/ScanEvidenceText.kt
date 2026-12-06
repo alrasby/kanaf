@@ -53,6 +53,11 @@ object ScanEvidenceText {
         "native-unavailable-or-limited" -> if (arabic) "لم يُفحص بهذا المحرك بسبب حدود التغطية أو عدم التوافر" else "Engine coverage limit reached or unavailable"
         "file-unreadable-empty-or-size-limit" -> if (arabic) "الملف غير متاح للقراءة أو فارغ أو يتجاوز حد الحجم" else "Unreadable, empty or over the size limit"
         "file-read-failed" -> if (arabic) "تعذرت قراءة الملف" else "File could not be read"
+        "retry-inventory-unavailable" ->
+            if (arabic) "تعذّر حصر التطبيقات، وبقيت حزمها في الانتظار" else "App inventory unavailable; packages are still queued"
+        "retry-storage-unavailable" ->
+            if (arabic) "تعذّر الوصول إلى التخزين المشترك، وبقيت ملفاته في الانتظار"
+            else "Shared storage unavailable; files are still queued"
         "directory-read-failed" -> if (arabic) "تعذرت قراءة محتويات المجلد" else "Folder contents could not be read"
         "apk-structure-incomplete" -> if (arabic) "لم يكتمل تحليل بنية APK" else "APK structure analysis incomplete"
         "apk-structure-missing-required-apk-components" ->
