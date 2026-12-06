@@ -24,7 +24,8 @@ class AutomaticDeviceScan {
     enum class StopReason { CANCELLED, TIME_LIMIT, COVERAGE_LIMIT }
     data class RetryTarget(
         val file: File, val display: String, val installed: Boolean, val isSplit: Boolean,
-        val packageName: String? = null, val packageUpdatedAt: Long? = null
+        val packageName: String? = null, val packageUpdatedAt: Long? = null,
+        val timedEvidenceKey: String? = null
     )
     private data class InstalledPackage(val app: ApplicationInfo, val updatedAt: Long) {
         fun targets() = (listOfNotNull(app.sourceDir) + app.splitSourceDirs.orEmpty()).distinct().map { path ->
@@ -77,7 +78,8 @@ class AutomaticDeviceScan {
         val elapsedMillis: Long = 0,
         val firstNativeResultMillis: Long? = null,
         val reusedLocalChecks: Int = 0,
-        val refreshedQueuedApps: Int = 0
+        val refreshedQueuedApps: Int = 0,
+        val retryLimitsReached: Int = 0
     )
 
     companion object {
@@ -195,6 +197,7 @@ class AutomaticDeviceScan {
         var reusedChecks = 0
         var reusedLocalChecks = 0
         var refreshedQueuedApps = 0
+        var retryLimitsReached = 0
         var nativeChecked = 0
         var nativeReturned = 0
         var firstNativeResultMillis: Long? = null
@@ -433,15 +436,17 @@ class AutomaticDeviceScan {
             return null
         }
 
-        fun countIssues(issues: Set<String>, target: RetryTarget) {
+        fun countIssues(issues: Set<String>, target: RetryTarget, evidenceKey: String? = null) {
             if (issues.isNotEmpty()) {
                 incomplete++
                 issues.forEach(::reason)
                 if ("native-budget-limit" in issues || "clamav-official-deferred-quick-scan" in issues) {
                     deferred.add(target)
-                } else if (retryable.size < MAX_NATIVE_CHECKS && issues.any {
-                    it !in setOf("copy-size-limit", "yara-input-size-limit", "retry-source-unavailable")
-                }) retryable.add(target)
+                } else {
+                    val next = ScanRetryPolicy.next(target, issues, evidenceKey)
+                    if (next != null) retryable.add(next)
+                    else if ("retry-source-unavailable" !in issues) retryLimitsReached++
+                }
             }
         }
 
@@ -634,7 +639,7 @@ class AutomaticDeviceScan {
         }
         nativeCandidates.forEach { candidate ->
             complete(candidate)
-            countIssues(candidate.issues, candidate.target)
+            countIssues(candidate.issues, candidate.target, candidate.cacheKey)
         }
         val stopReason = when {
             cancelled() || Thread.currentThread().isInterrupted -> StopReason.CANCELLED
@@ -654,7 +659,7 @@ class AutomaticDeviceScan {
             (deferred + retryable).distinctBy { it.file.path },
             retryTargets != null, reusedChecks, localClamavCompleted, officialClamavCompleted,
             failureReasons.toMap(), quickScan, SystemClock.elapsedRealtime() - start, firstNativeResultMillis,
-            reusedLocalChecks, refreshedQueuedApps
+            reusedLocalChecks, refreshedQueuedApps, retryLimitsReached
         )
     }
 }

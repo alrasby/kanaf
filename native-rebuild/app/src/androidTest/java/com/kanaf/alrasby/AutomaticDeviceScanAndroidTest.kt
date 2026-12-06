@@ -235,7 +235,7 @@ class AutomaticDeviceScanAndroidTest {
         val previous = store.read()
         val target = AutomaticDeviceScan.RetryTarget(java.io.File(context.applicationInfo.sourceDir),
             context.packageName, installed = true, isSplit = false, packageName = context.packageName,
-            packageUpdatedAt = 123L)
+            packageUpdatedAt = 123L, timedEvidenceKey = "retained-time-limit")
         val expected = ScanRetryQueue.Batch(includeShared = false, targets = listOf(target))
         try {
             store.write(expected)

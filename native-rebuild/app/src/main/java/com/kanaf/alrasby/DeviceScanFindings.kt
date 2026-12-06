@@ -59,6 +59,9 @@ internal fun AutomaticDeviceScan.Report.timingSummary(arabic: Boolean): String =
     if (refreshedQueuedApps > 0) appendLine(if (arabic)
         "حُدّثت دفعة الفحص بالحزم الحالية لـ $refreshedQueuedApps تطبيقًا."
         else "Refreshed queued packages for $refreshedQueuedApps updated apps.")
+    if (retryLimitsReached > 0) appendLine(if (arabic)
+        "بقي فحص $retryLimitsReached ملفًا غير مكتمل بسبب حدود الفحص أو تكرار انتهاء المهلة. لم تُدرج في الدفعة التالية."
+        else "$retryLimitsReached files remain incomplete after inspection limits or repeated timeouts. They were left out of the next batch.")
 }
 
 internal fun AutomaticDeviceScan.Report.summary(arabic: Boolean): String = buildString {

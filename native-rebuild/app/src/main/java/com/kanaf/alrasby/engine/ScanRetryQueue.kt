@@ -30,7 +30,8 @@ internal class ScanRetryQueue(context: Context) {
             }
             AutomaticDeviceScan.RetryTarget(File(entry.getString("path")), display,
                 installed, entry.getBoolean("split"), name,
-                entry.optLong("updatedAt", -1).takeIf { it >= 0 })
+                entry.optLong("updatedAt", -1).takeIf { it >= 0 },
+                entry.optString("timedEvidenceKey").takeIf { it.isNotEmpty() })
         })
     }.getOrNull()
 
@@ -43,7 +44,8 @@ internal class ScanRetryQueue(context: Context) {
         batch.targets.take(AutomaticDeviceScan.MAX_RETRY_TARGETS).forEach { target ->
             entries.put(JSONObject().put("path", target.file.path).put("display", target.display)
                 .put("installed", target.installed).put("split", target.isSplit)
-                .put("package", target.packageName ?: JSONObject.NULL).put("updatedAt", target.packageUpdatedAt))
+                .put("package", target.packageName ?: JSONObject.NULL).put("updatedAt", target.packageUpdatedAt)
+                .put("timedEvidenceKey", target.timedEvidenceKey))
         }
         val record = JSONObject().put("version", 1).put("shared", batch.includeShared)
             .put("targets", entries)
