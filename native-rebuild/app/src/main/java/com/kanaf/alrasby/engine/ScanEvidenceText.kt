@@ -15,6 +15,9 @@ object ScanEvidenceText {
             if (arabic) "انهيار في عملية خدمة الفحص" else "Scanner service process crashed"
         "native-budget-limit" ->
             if (arabic) "بلغ الفحص الحد المخصص للمحركات في هذه الجلسة" else "Device scan native-check budget reached"
+        "native-extension-deferred" ->
+            if (arabic) "أُجّلت الفحوص الإضافية بسبب حالة الشاشة أو جاهزية المحركات."
+            else "Additional checks deferred because of screen state or scanner readiness."
         "native-paused-after-worker-failures" ->
             if (arabic) "تُخطيت المحركات بعد تعثر إعادة تشغيل خدمة الفحص" else "Native checks skipped after scanner recovery failed"
         "yara-paused-after-worker-failure" ->

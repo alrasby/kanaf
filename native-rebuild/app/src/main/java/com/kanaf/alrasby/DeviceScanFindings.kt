@@ -62,6 +62,9 @@ internal fun AutomaticDeviceScan.Report.timingSummary(arabic: Boolean): String =
     if (retryLimitsReached > 0) appendLine(if (arabic)
         "بقي فحص $retryLimitsReached ملفًا غير مكتمل بسبب حدود الفحص أو تكرار انتهاء المهلة. لم تُدرج في الدفعة التالية."
         else "$retryLimitsReached files remain incomplete after inspection limits or repeated timeouts. They were left out of the next batch.")
+    if (extraDeepChecks > 0) appendLine(if (arabic)
+        "بدأ كنف فحص $extraDeepChecks ملفًا إضافيًا في الجلسة نفسها."
+        else "Started $extraDeepChecks additional file checks in this session.")
 }
 
 internal fun AutomaticDeviceScan.Report.summary(arabic: Boolean): String = buildString {

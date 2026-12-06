@@ -79,7 +79,8 @@ class AutomaticDeviceScan {
         val firstNativeResultMillis: Long? = null,
         val reusedLocalChecks: Int = 0,
         val refreshedQueuedApps: Int = 0,
-        val retryLimitsReached: Int = 0
+        val retryLimitsReached: Int = 0,
+        val extraDeepChecks: Int = 0
     )
 
     companion object {
@@ -90,7 +91,6 @@ class AutomaticDeviceScan {
         private const val MAX_DEPTH = 12
         internal const val MAX_RUNTIME_MS = 8 * 60_000L
         private const val MAX_HASH_BYTES = 256L * 1024 * 1024
-        private const val MAX_NATIVE_CHECKS = 100
         fun sharedStorageGranted(): Boolean = when {
             BuildConfig.KANAF_PLAY_DNS_SECURITY_ONLY -> false
             Build.VERSION.SDK_INT >= 30 -> Environment.isExternalStorageManager()
@@ -105,14 +105,14 @@ class AutomaticDeviceScan {
     data class Limits(
         val apkFiles: Int = MAX_APK_FILES,
         val sharedFiles: Int = MAX_SHARED_FILES,
-        val nativeChecks: Int = MAX_NATIVE_CHECKS,
+        val nativeChecks: Int = DeepScanBudget.MAX_ATTEMPTS,
         val durationMs: Long = MAX_RUNTIME_MS,
         val hashBytes: Long = MAX_HASH_BYTES
     ) {
         init {
             require(apkFiles in 1..MAX_APK_FILES)
             require(sharedFiles in 1..MAX_SHARED_FILES)
-            require(nativeChecks in 0..MAX_NATIVE_CHECKS)
+            require(nativeChecks in 0..DeepScanBudget.MAX_ATTEMPTS)
             require(durationMs in 1..MAX_RUNTIME_MS)
             require(hashBytes in 1..MAX_HASH_BYTES)
         }
@@ -159,7 +159,7 @@ class AutomaticDeviceScan {
         try {
             return inspect(context, canReadShared, packages, applications != null, signatures, cache,
                 start, cancelled, ::stopped, progress,
-                if (quickScan) limits.copy(nativeChecks = minOf(limits.nativeChecks, 12)) else limits,
+                limits.copy(nativeChecks = DeepScanBudget.limit(limits.nativeChecks, quickScan, retryTargets != null)),
                 retryTargets, screenInteractive, deferOfficialOnResume, quickScan, reuseCompletedTargets,
                 onPendingNativeChecks)
         } finally {
@@ -205,7 +205,7 @@ class AutomaticDeviceScan {
         var nativeInstalledAttempts = 0
         var nativeSharedAttempts = 0
         val pending = ArrayList<NativeCandidate>(limits.nativeChecks)
-        val retryable = ArrayList<RetryTarget>(MAX_NATIVE_CHECKS)
+        val retryable = ArrayList<RetryTarget>(DeepScanBudget.BATCH_SIZE)
         val deferred = ArrayList<RetryTarget>()
         var localClamavCompleted = 0
         var officialClamavCompleted = 0
@@ -440,7 +440,8 @@ class AutomaticDeviceScan {
             if (issues.isNotEmpty()) {
                 incomplete++
                 issues.forEach(::reason)
-                if ("native-budget-limit" in issues || "clamav-official-deferred-quick-scan" in issues) {
+                if ("native-budget-limit" in issues || "native-extension-deferred" in issues ||
+                    "clamav-official-deferred-quick-scan" in issues) {
                     deferred.add(target)
                 } else {
                     val next = ScanRetryPolicy.next(target, issues, evidenceKey)
@@ -500,7 +501,7 @@ class AutomaticDeviceScan {
                 .distinctBy { it.file.path }
             val remaining = ordered.take(MAX_RETRY_TARGETS)
             if (ordered.size > remaining.size) truncated = true
-            val selected = remaining.take(MAX_NATIVE_CHECKS)
+            val selected = remaining.take(DeepScanBudget.BATCH_SIZE)
             deferred.addAll(remaining.drop(selected.size))
             for ((index, target) in selected.withIndex()) {
                 if (stopped()) {
@@ -638,7 +639,12 @@ class AutomaticDeviceScan {
             onPendingNativeChecks((nativeCandidates.map { it.target } + deferred + retryable).distinctBy { it.file.path })
         }
         nativeCandidates.forEach { candidate ->
-            complete(candidate)
+            val deferredExtra = nativeChecked >= DeepScanBudget.BATCH_SIZE && !stopped() &&
+                !DeepScanBudget.mayAttempt(nativeChecked, screenInteractive(),
+                    workerHealthy = recovery.failures == 0 && recovery.mode != DeviceNativeScanRecovery.Mode.PAUSED,
+                    completedContentCheck = if (OfficialClamDatabase.bundled)
+                        officialClamavCompleted > 0 else localClamavCompleted > 0 || yaraCompleted > 0)
+            complete(candidate, "native-extension-deferred".takeIf { deferredExtra })
             countIssues(candidate.issues, candidate.target, candidate.cacheKey)
         }
         val stopReason = when {
@@ -659,7 +665,8 @@ class AutomaticDeviceScan {
             (deferred + retryable).distinctBy { it.file.path },
             retryTargets != null, reusedChecks, localClamavCompleted, officialClamavCompleted,
             failureReasons.toMap(), quickScan, SystemClock.elapsedRealtime() - start, firstNativeResultMillis,
-            reusedLocalChecks, refreshedQueuedApps, retryLimitsReached
+            reusedLocalChecks, refreshedQueuedApps, retryLimitsReached,
+            (nativeChecked - DeepScanBudget.BATCH_SIZE).coerceAtLeast(0)
         )
     }
 }
