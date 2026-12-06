@@ -501,7 +501,7 @@ internal fun KanafGlassHome(
                             color = secondary, style = supportingDescriptionStyle
                         )
                     }
-                    if (deviceScanStatus.isNotBlank() && !deviceScanActive) {
+                    if ((deviceScanStatus.isNotBlank() || pendingDeviceScanItems > 0) && !deviceScanActive) {
                         GlassPanel(card, stroke) {
                             Text(tr("نتيجة الفحص", "Scan result"),
                                 color = ink, fontWeight = FontWeight.Bold,

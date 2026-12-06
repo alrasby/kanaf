@@ -61,6 +61,11 @@ internal fun AutomaticDeviceScan.Report.summary(arabic: Boolean): String = build
     appendLine(headline)
     val seconds = (elapsedMillis + 999) / 1_000
     appendLine(if (arabic) "مدة الفحص: ${seconds} ث" else "Scan duration: ${seconds} s")
+    firstNativeResultMillis?.let {
+        val first = (it + 999) / 1_000
+        appendLine(if (arabic) "أول نتيجة من المحركات خلال ${first} ث"
+            else "First engine result in ${first} s")
+    }
     appendLine(if (arabic) "اكتمل فحص $completed من $attempted ملفًا · فحص غير مكتمل: $incomplete"
         else "$completed of $attempted files fully inspected · Incomplete: $incomplete")
     if (quickScan) appendLine(if (arabic)

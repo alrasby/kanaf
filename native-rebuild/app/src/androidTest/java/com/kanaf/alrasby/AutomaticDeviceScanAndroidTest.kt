@@ -8,10 +8,12 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.kanaf.alrasby.engine.AutomaticDeviceScan
+import com.kanaf.alrasby.engine.ScanRetryQueue
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.runBlocking
 import kotlin.coroutines.EmptyCoroutineContext
 
 /**
@@ -156,6 +158,9 @@ class AutomaticDeviceScanAndroidTest {
         assertEquals(0, report.officialClamavCompleted)
         assertEquals(1, report.incompleteReasons["clamav-official-deferred-quick-scan"])
         assertFalse(updates.any { it.nativeStage == "CLAMAV_OFFICIAL" })
+        val first = checkNotNull(report.firstNativeResultMillis)
+        assertTrue(first in 0..report.elapsedMillis)
+        println("KanafScanTiming single-installed-apk quick firstEngineMs=$first totalMs=${report.elapsedMillis}")
     }
 
     @Test fun screenOffPolicyCompletesLocalChecksAndReportsDeferredOfficialRules() {
@@ -188,6 +193,27 @@ class AutomaticDeviceScanAndroidTest {
         assertEquals(100, report.appApksAttempted)
         assertEquals(0, report.nativeChecked)
         assertEquals(listOf(installed), report.retryTargets)
+    }
+
+    @Test fun pendingBatchRestoresInFreshControllerWithItsOriginalScope() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val store = ScanRetryQueue(context)
+        val previous = store.read()
+        val target = AutomaticDeviceScan.RetryTarget(java.io.File(context.applicationInfo.sourceDir),
+            context.packageName, installed = true, isSplit = false)
+        val expected = ScanRetryQueue.Batch(includeShared = false, targets = listOf(target))
+        try {
+            store.write(expected)
+            val restored = DeviceScanController(context.applicationContext as KanafApplication)
+            restored.restoreInterruption(this)
+            val deadline = SystemClock.elapsedRealtime() + 5_000
+            while (restored.state.value.queued == null && SystemClock.elapsedRealtime() < deadline) {
+                kotlinx.coroutines.delay(20)
+            }
+            assertEquals(expected, restored.state.value.queued)
+        } finally {
+            store.write(previous)
+        }
     }
 
     @Test fun targetedRetryChecksOnlyItsSelectedInstalledApk() {

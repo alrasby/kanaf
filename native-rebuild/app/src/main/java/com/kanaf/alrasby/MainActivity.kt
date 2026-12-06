@@ -1379,7 +1379,7 @@ private fun KanafScreen(
         deviceScanSummary = deviceScanState.result?.getOrNull()?.summary(arabic).orEmpty(),
         deviceScanSettings = deviceScanState.settings,
         deviceScanFindings = deviceScanState.result?.getOrNull()?.priorityFindings().orEmpty(),
-        pendingDeviceScanItems = deviceScanState.result?.getOrNull()?.retryTargets?.size ?: 0,
+        pendingDeviceScanItems = deviceScanState.queued?.targets?.size ?: 0,
         onDeviceScan = { deep ->
             nextScanDeep = deep
             if (BuildConfig.KANAF_PLAY_DNS_SECURITY_ONLY) {
@@ -1397,10 +1397,7 @@ private fun KanafScreen(
         onScanChosenFolder = { if (!busy) deviceScanPicker.launch(null) },
         fileScanSummary = localized(manualScanSummary.ar, manualScanSummary.en),
         onRetryFileScan = lastManualUri?.let { uri -> { scanSelectedFile(uri) } },
-        onRetryIncompleteScan = deviceScanState.result?.getOrNull()?.retryTargets
-            ?.takeIf { it.isNotEmpty() }?.let { targets ->
-                { if (!busy) deviceScan.start(sharedStorageAccess, targets) }
-            },
+        onRetryIncompleteScan = deviceScanState.queued?.let { { if (!busy) deviceScan.scanNextBatch() } },
         onResumeDeviceScan = { if (!busy) deviceScan.resume() },
         onOpenScanBatterySettings = {
             runCatching {
