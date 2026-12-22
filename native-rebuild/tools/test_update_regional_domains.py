@@ -47,3 +47,94 @@ class RegionalPublisherTest(TestCase):
         self.assertFalse(eligible("pages.dev", {"pages.dev"}))
         self.assertFalse(eligible("example.ck", {"*.ck"}))
         self.assertTrue(eligible("lookalike.example", set()))
+
+class ActiveDatabaseTest(TestCase):
+    revision = "a" * 40
+
+    def feed(self, manifest, shards, *, ref=None, budget=None):
+        import json
+        from contextlib import ExitStack
+        from update_regional_domains import DATABASE_DIR, DATABASE_RAW, DATABASE_REF, active_database
+
+        root = f"{DATABASE_RAW}/{self.revision}/{DATABASE_DIR}"
+        snapshot = ref if ref is not None else {
+            "ref": "refs/heads/master", "object": {"type": "commit", "sha": self.revision}
+        }
+        responses = {
+            DATABASE_REF: json.dumps(snapshot).encode("ascii"),
+            f"{root}/{DATABASE_DIR}.manifest.txt": manifest.encode("ascii"),
+            **{f"{root}/{name}": value for name, value in shards.items()},
+        }
+        calls = []
+
+        def download(url, maximum):
+            calls.append((url, maximum))
+            data = responses[url]
+            if isinstance(data, Exception):
+                raise data
+            if not data or len(data) > maximum:
+                raise ValueError("Source payload outside size bounds")
+            return data
+
+        self.calls = calls
+        with ExitStack() as stack:
+            stack.enter_context(patch("update_regional_domains.download", side_effect=download))
+            if budget is not None:
+                stack.enter_context(patch("update_regional_domains.DATABASE_MAX", budget))
+            return active_database()
+
+    def test_duplicate_manifest_fetches_each_pinned_shard_once(self):
+        parts = {"phishing-domains-ACTIVE1.txt": b"first.example\n",
+                 "phishing-domains-ACTIVE2.txt": b"second.example\nfirst.example\n"}
+        manifest = "phishing-domains-ACTIVE1.txt\nphishing-domains-ACTIVE1.txt\nphishing-domains-ACTIVE2.txt\n"
+        self.assertEqual(self.feed(manifest, parts), {"first.example", "second.example"})
+        self.assertEqual(len(self.calls), 4)
+        self.assertTrue(all(self.revision in url for url, _ in self.calls[1:]))
+
+    def test_rejects_gap_before_fetch(self):
+        with self.assertRaises(ValueError):
+            self.feed("phishing-domains-ACTIVE1.txt\nphishing-domains-ACTIVE3.txt\n", {})
+        self.assertEqual(len(self.calls), 2)
+
+    def test_rejects_traversal_and_non_text(self):
+        for name in ("../phishing-domains-ACTIVE1.txt", "phishing-domains-ACTIVE1.adblock", "https://example.invalid/feed.txt"):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                self.feed(name + "\n", {})
+            self.assertEqual(len(self.calls), 2)
+
+    def test_rejects_invalid_ref_before_fetch(self):
+        for ref in (
+            {"ref": "refs/heads/other", "object": {"type": "commit", "sha": self.revision}},
+            {"ref": "refs/heads/master", "object": {"type": "tag", "sha": self.revision}},
+            {"ref": "refs/heads/master", "object": {"type": "commit", "sha": "../bad"}},
+        ):
+            with self.subTest(ref=ref), self.assertRaises(ValueError):
+                self.feed("phishing-domains-ACTIVE1.txt\n", {}, ref=ref)
+            self.assertEqual(len(self.calls), 1)
+
+    def test_missing_shard_propagates_http_failure(self):
+        from urllib.error import HTTPError
+        with self.assertRaises(HTTPError):
+            self.feed("phishing-domains-ACTIVE1.txt\nphishing-domains-ACTIVE2.txt\n", {
+                "phishing-domains-ACTIVE1.txt": b"first.example\n",
+                "phishing-domains-ACTIVE2.txt": HTTPError("https://example.invalid", 404, "Not Found", {}, None),
+            })
+
+    def test_aggregate_bound(self):
+        with self.assertRaises(ValueError):
+            self.feed("phishing-domains-ACTIVE1.txt\nphishing-domains-ACTIVE2.txt\n", {
+                "phishing-domains-ACTIVE1.txt": b"first.example\n",
+                "phishing-domains-ACTIVE2.txt": b"second.example\n",
+            }, budget=20)
+        self.assertEqual(self.calls[-1][1], 6)
+
+    def test_rejects_empty_or_invalid_shard(self):
+        with self.assertRaises(ValueError):
+            self.feed("phishing-domains-ACTIVE1.txt\n", {
+                "phishing-domains-ACTIVE1.txt": b"<html>not a feed</html>",
+            })
+
+    def test_empty_manifest_fails_closed(self):
+        with self.assertRaises(ValueError):
+            self.feed("", {})
+

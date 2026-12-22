@@ -16,7 +16,10 @@ from regional_domain_candidates import SUFFIXES
 from signed_feed import DNS_LABEL, check_domains, create_feed, verify_feed
 
 DESTROY_ACTIVE = "https://raw.githubusercontent.com/PhishDestroy/destroylist/main/rootlist/active_root_domains.txt"
-DATABASE_ACTIVE = "https://raw.githubusercontent.com/Phishing-Database/Phishing.Database/master/phishing-domains-ACTIVE.txt"
+DATABASE_REF = "https://api.github.com/repos/Phishing-Database/Phishing.Database/git/ref/heads/master"
+DATABASE_RAW = "https://raw.githubusercontent.com/Phishing-Database/Phishing.Database"
+DATABASE_DIR = "phishing-domains-ACTIVE"
+DATABASE_MAX = 32 * 1024 * 1024
 INTEL_SEARCH = "https://api.destroy.tools/v1/intel/search"
 PUBLIC_SUFFIXES = "https://publicsuffix.org/list/public_suffix_list.dat"
 
@@ -66,6 +69,44 @@ def hosts(data: bytes) -> set[str]:
     return {host for row in data.decode("utf-8-sig").splitlines() if (host := hostname(row.strip()))}
 
 
+def active_database() -> set[str]:
+    # The upstream replaced its single active file with a manifest and numbered
+    # text shards. Pin every fetch to one current commit to prevent mixed days.
+    ref = json.loads(download(DATABASE_REF, 64 * 1024))
+    if not isinstance(ref, dict) or ref.get("ref") != "refs/heads/master":
+        raise ValueError("Unexpected phishing database ref")
+    obj = ref.get("object")
+    revision = obj.get("sha") if isinstance(obj, dict) and obj.get("type") == "commit" else None
+    if not isinstance(revision, str) or not re.fullmatch(r"[0-9a-f]{40}", revision):
+        raise ValueError("Unexpected phishing database revision")
+    root = f"{DATABASE_RAW}/{revision}/{DATABASE_DIR}"
+    manifest = download(f"{root}/{DATABASE_DIR}.manifest.txt", 4096).decode("ascii")
+    rows = manifest.splitlines()
+    if not rows or len(rows) > 64:
+        raise ValueError("Unexpected phishing database manifest size")
+    # Upstream can repeat the same shard in its manifest; download it once.
+    parts: dict[int, str] = {}
+    for row in rows:
+        match = re.fullmatch(r"phishing-domains-ACTIVE([1-9][0-9]?)\.txt", row)
+        if not match:
+            raise ValueError("Unexpected phishing database shard name")
+        parts[int(match[1])] = row
+    if len(parts) > 32 or sorted(parts) != list(range(1, len(parts) + 1)):
+        raise ValueError("Incomplete phishing database shard sequence")
+    remaining = DATABASE_MAX
+    result: set[str] = set()
+    for index in sorted(parts):
+        if remaining <= 0:
+            raise ValueError("Phishing database exceeds aggregate size bound")
+        data = download(f"{root}/{parts[index]}", remaining)
+        remaining -= len(data)
+        shard = hosts(data)
+        if not shard:
+            raise ValueError("Phishing database shard contains no valid domains")
+        result.update(shard)
+    return result
+
+
 def suffix_rules(data: bytes) -> set[str]:
     rules = set()
     for line in data.decode("utf-8").splitlines():
@@ -86,7 +127,7 @@ def eligible(host: str, rules: set[str]) -> bool:
 
 def discover() -> dict:
     destroy = hosts(download(DESTROY_ACTIVE, 16 * 1024 * 1024))
-    database = hosts(download(DATABASE_ACTIVE, 32 * 1024 * 1024))
+    database = active_database()
     rules = suffix_rules(download(PUBLIC_SUFFIXES, 2 * 1024 * 1024))
     if len(destroy) < 1000 or len(database) < 1000:
         raise ValueError("Active sources are incomplete")
