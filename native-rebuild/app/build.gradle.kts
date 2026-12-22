@@ -1,3 +1,4 @@
+import groovy.json.JsonSlurper
 import java.security.KeyFactory
 import java.security.KeyStore
 import java.security.MessageDigest
@@ -22,6 +23,22 @@ val officialClamAssets = providers.gradleProperty("kanafOfficialClamAssets").orN
     ?.let { project.file(it) }
 val signatureAssets = providers.gradleProperty("kanafSignatureAssets").orNull
     ?.let { project.file(it) }
+val nativeRuleManifest = JsonSlurper().parseText(providers.fileContents(
+    layout.projectDirectory.file("src/main/assets/native_rules_provenance.json")
+).asText.get()) as Map<*, *>
+val nativeRuleDigests = nativeRuleManifest["assets"] as Map<*, *>
+fun nativeRuleDigest(name: String, property: String): String {
+    val expected = providers.gradleProperty(property).orNull
+        ?: (nativeRuleDigests[name] as? String ?: error("Missing reviewed native rule digest: $name"))
+    if (expected.isEmpty()) return expected
+    require(expected.matches(Regex("[0-9a-f]{64}"))) { "Invalid reviewed native rule digest: $name" }
+    val content = providers.fileContents(layout.projectDirectory.file("src/main/assets/$name")).asBytes.get()
+    val actual = MessageDigest.getInstance("SHA-256").digest(content).joinToString("") { "%02x".format(it) }
+    require(actual == expected) { "Native rule asset does not match its reviewed digest: $name" }
+    return expected
+}
+val clamRuleDigest = nativeRuleDigest("production_clamav.hsb", "kanafNativeClamRuleSha256")
+val yaraRuleDigest = nativeRuleDigest("production_yara.yar", "kanafNativeYaraRuleSha256")
 val ownerCandidate = providers.gradleProperty("kanafOwnerCandidate").orNull == "true"
 if (ownerCandidate) {
     require(officialClamAssets != null && signatureAssets != null &&
@@ -125,19 +142,8 @@ android {
             "Invalid machine-learning signing public key"
         }
         buildConfigField("String", "KANAF_MODEL_PUBLIC_KEY_BASE64", "\"$modelKey\"")
-        // Production native rules are independently reviewed binary assets.
-        // Missing/mismatched digests make scans using these rules incomplete.
-        val nativeHashPattern = Regex("[0-9a-f]{64}")
-        val clamHash = providers.gradleProperty("kanafNativeClamRuleSha256").orNull ?: "278fc6319e8c7fcdab71a406c4d54b982976d629aa7a7557afb01786f4384840"
-        val yaraHash = providers.gradleProperty("kanafNativeYaraRuleSha256").orNull ?: "6dae2485444661e6b70447c189e2bd0a0f8d5b16145e7f61d2af8ae587775f2e"
-        require(clamHash.isEmpty() || nativeHashPattern.matches(clamHash)) {
-            "Invalid pinned ClamAV production rule digest"
-        }
-        require(yaraHash.isEmpty() || nativeHashPattern.matches(yaraHash)) {
-            "Invalid pinned YARA-X production rule digest"
-        }
-        buildConfigField("String", "KANAF_NATIVE_CLAM_RULE_SHA256", "\"$clamHash\"")
-        buildConfigField("String", "KANAF_NATIVE_YARA_RULE_SHA256", "\"$yaraHash\"")
+        buildConfigField("String", "KANAF_NATIVE_CLAM_RULE_SHA256", "\"$clamRuleDigest\"")
+        buildConfigField("String", "KANAF_NATIVE_YARA_RULE_SHA256", "\"$yaraRuleDigest\"")
         val urlModelKey = providers.gradleProperty("kanafUrlModelPublicKeyBase64")
             .orNull.orEmpty()
         require(urlModelKey.matches(Regex("[A-Za-z0-9+/=]*"))) {

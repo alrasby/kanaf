@@ -30,3 +30,16 @@ The report fingerprints the inputs and counts hits, misses, and incomplete
 scans separately. It measures rules against raw APK bytes, so rules that
 require extracted archive entries need a separate evaluation and matching
 Android scan support. A corpus with either label missing is partial.
+
+To measure what the candidate adds to the bundled YARA-X rules, use the same
+corpus and supply the existing pack as a baseline.
+
+    python3 tools/evaluate_yara_candidates.py candidate.yar corpus.tsv /local/corpus \
+      --baseline app/src/main/assets/production_yara.yar
+
+The `candidate_only` count for malicious APKs estimates additional YARA-X
+detections on this corpus. For benign APKs, it counts additional false alarms.
+`both_matched` measures overlap and `incomplete` captures samples where a
+paired comparison could not be made. The report pins both rule packs and the
+corpus manifest. Admission still needs a separately curated holdout and a
+cross-engine check with ClamAV to measure the gain over all of Kanaf.
