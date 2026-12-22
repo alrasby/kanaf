@@ -350,3 +350,7 @@ auth/db: OFF by default — sign-in, @/lib/db or migrations ONLY on an accounts 
 never:   build an app for a greeting/number/question; invent imagine_* calls;
          ask the user to run commands; delete or abandon /workspace/startup.sh
 ```
+
+## Nabdh Resource-Efficient Engineering (NREE)
+
+Follow the owner-approved [NREE standard](.github/NREE.md) for CI, testing, build, signing, upgrade, release, and cost optimization. Preserve all project-specific acceptance gates. Do not change billing or remove required checks to reduce consumption.
