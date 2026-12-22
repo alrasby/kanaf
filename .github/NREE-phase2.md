@@ -1,0 +1,6 @@
+# NREE phase 2 — measured resource review (2026-12-22)
+
+Baseline: successful scheduled feed run 50755000674 took 21 runner-seconds (discovery 12s, publication 9s). Discovery already uses a pinned sparse checkout and one small report artifact; publisher consumes same-run report, isolates contents:write and protected signing environment, and verifies pinned publisher key before updating the feed branch. Combining jobs would weaken isolation for at most a few seconds. Retain schedule, serialized publication, source/brand checks, report retention and signing. No report caching across discovery days, because active phishing data must be fresh. Monitor elapsed runner-seconds and failed source checks; no workflow changes or extra publisher dispatch solely for this policy.
+
+## Acceptance and rollback
+Record exact commit, event, input/variant, each job's runner-seconds, cache/artifact transfer cost and outcomes; compare like-for-like successful runs. Estimates are not billed minutes. Preserve mandatory security, signing, upgrade and real-device checks, and leave billing/settings unchanged. Apply workflow changes only after a local or targeted validation and all necessary CI gates; use a separate revertable PR.
