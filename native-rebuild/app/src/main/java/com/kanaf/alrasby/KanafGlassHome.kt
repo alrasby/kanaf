@@ -1299,8 +1299,8 @@ internal fun KanafGlassHome(
                         Text("YARA-X 0.13.0", color = if (dark) Aqua else Teal,
                             style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         Text(tr(
-                            "تشمل الحزمة الإضافية 177 بصمة تطابق ملفات أندرويد بعينها، تغطي 15 عائلة وحملة، وثلاث قواعد محتوى لملفات Linux/ELF.",
-                            "Supplemental rules include 177 Android exact-file hashes across 15 families and campaigns, plus three Linux/ELF content rules."
+                            "تتضمن الحزمة المضمّنة 182 بصمة تطابق ملفات أندرويد بعينها من 18 عائلة وحملة، وثلاث قواعد محتوى لملفات Linux/ELF.",
+                            "The bundled rules include 182 Android exact-file hashes from 18 families and campaigns, plus three Linux/ELF content rules."
                         ), color = secondary, style = descriptionStyle)
                     }
                     GlassPanel(card, stroke) {

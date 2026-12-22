@@ -77,5 +77,23 @@
       "5b70a853d8e989ad102d639fbf7636b697313abc"
     ],
     "sha1_file_sha256": "59906b1db36aff655eaa199743e33ab839738ef9578b70edc3b72da0654a1bff"
+  },
+  "pwa_phishing": {
+    "label": "Android.PwaBankingPhishing",
+    "records": 2,
+    "sha256": "e8f03b1e36656b35818d8cd785a873542c73604758c2e9e9c575b47dd8f003d2",
+    "source_commit": "b32ec0c4fba9c45421d72749fe09ae8b703d318f"
+  },
+  "evilvideo": {
+    "label": "Android.EvilVideoCampaign",
+    "records": 1,
+    "sha256": "75465cb6367fc5082277702cf089b508eb782dc13b07968305655292354c5746",
+    "source_commit": "b32ec0c4fba9c45421d72749fe09ae8b703d318f"
+  },
+  "tzrat": {
+    "label": "Android.TzRAT",
+    "records": 2,
+    "sha256": "7388821a53d06fb1ba9a00499cdfa110571739ff80c30161b1b3ad772d73718d",
+    "source_commit": "b32ec0c4fba9c45421d72749fe09ae8b703d318f"
   }
 }

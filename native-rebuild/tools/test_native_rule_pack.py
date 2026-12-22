@@ -18,10 +18,22 @@ class NativeRulePackTest(unittest.TestCase):
             manifest = pack.build(root)
             for name, sha in manifest["assets"].items():
                 self.assertEqual(hashlib.sha256((pack.ROOT / "app/src/main/assets" / name).read_bytes()).hexdigest(), sha)
-            self.assertEqual(manifest["android_exact_hashes"], 177)
-            self.assertEqual(len(manifest["android_labels"]), 15)
+            self.assertEqual(manifest["android_exact_hashes"], 182)
+            self.assertEqual(len(manifest["android_labels"]), 18)
             for label in ("Android.BirdCall", "Android.DarkNights", "Android.ExoticVisit"):
                 self.assertIn(label, manifest["android_labels"])
+            assets = root / "app/src/main/assets"
+            clam_rules = (assets / "production_clamav.hsb").read_text().splitlines()
+            yara_rules = (assets / "production_yara.yar").read_text()
+            for folder, expected_count in {"pwa_phishing": 2, "evilvideo": 1, "tzrat": 2}.items():
+                source = manifest["supplemental_eset_sources"][folder]
+                self.assertEqual(source["records"], expected_count)
+                rules = [row for row in clam_rules if row.endswith(f":{source['label']}:73")]
+                self.assertEqual(len(rules), expected_count)
+                source_url = f"/blob/{source['source_commit']}/{folder}/samples.sha256"
+                self.assertEqual(yara_rules.count(source_url), expected_count)
+                for rule in rules:
+                    self.assertIn(f'== "{rule.split(":", 1)[0]}"', yara_rules)
             seed = root / "rules/eset-android-seed/signatures.tsv"
             seed.write_bytes(seed.read_bytes() + b"\n")
             with self.assertRaises(ValueError):

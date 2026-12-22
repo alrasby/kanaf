@@ -9,13 +9,14 @@
     "ESET Research",
     "ReversingLabs"
   ],
-  "android_exact_hashes": 177,
+  "android_exact_hashes": 182,
   "android_labels": [
     "Android.AridSpy",
     "Android.BadBazaar",
     "Android.BirdCall",
     "Android.CallPhantom",
     "Android.DarkNights",
+    "Android.EvilVideoCampaign",
     "Android.ExoticVisit",
     "Android.GhostSpy",
     "Android.GravityRAT",
@@ -24,7 +25,9 @@
     "Android.NGate",
     "Android.ProSpyToSpyCampaign",
     "Android.PromptSpy",
+    "Android.PwaBankingPhishing",
     "Android.SpyLoan",
+    "Android.TzRAT",
     "Android.VajraSpy"
   ],
   "supplemental_eset_sources": {
@@ -106,6 +109,24 @@
         "5b70a853d8e989ad102d639fbf7636b697313abc"
       ],
       "sha1_file_sha256": "59906b1db36aff655eaa199743e33ab839738ef9578b70edc3b72da0654a1bff"
+    },
+    "pwa_phishing": {
+      "label": "Android.PwaBankingPhishing",
+      "records": 2,
+      "sha256": "e8f03b1e36656b35818d8cd785a873542c73604758c2e9e9c575b47dd8f003d2",
+      "source_commit": "b32ec0c4fba9c45421d72749fe09ae8b703d318f"
+    },
+    "evilvideo": {
+      "label": "Android.EvilVideoCampaign",
+      "records": 1,
+      "sha256": "75465cb6367fc5082277702cf089b508eb782dc13b07968305655292354c5746",
+      "source_commit": "b32ec0c4fba9c45421d72749fe09ae8b703d318f"
+    },
+    "tzrat": {
+      "label": "Android.TzRAT",
+      "records": 2,
+      "sha256": "7388821a53d06fb1ba9a00499cdfa110571739ff80c30161b1b3ad772d73718d",
+      "source_commit": "b32ec0c4fba9c45421d72749fe09ae8b703d318f"
     }
   },
   "linux_elf_content_rules": 3,
@@ -113,12 +134,12 @@
   "reversinglabs_source_commit": "e0a0be54aa1e11ccfd6854e4f19e9476f328fd84",
   "source_files": {
     "signatures.tsv": "f9e2e00f5f8f442a60be9002b0a7fc11230bb0764f1948649680bd161b35f882",
-    "eset-android-additions.tsv": "a0e6e59765040639a6efa2fcce30b2370672a44eb1a3559e23ebb12031c90c77",
+    "eset-android-additions.tsv": "48d373d365821bc17fdbf7c6b459b8202ac5b564c1d66b228ba71fc0c895f31b",
     "linux-moose.yar": "600beb24cb82f01d145f7353f5eb081153dffcd7c31adcf940a66094fa19b28a",
     "reversinglabs-acidrain.yara": "33416451fa8920e3a17f9844843dfb5173732c040a139f875558a0e8ab27024c"
   },
   "assets": {
-    "production_clamav.hsb": "278fc6319e8c7fcdab71a406c4d54b982976d629aa7a7557afb01786f4384840",
-    "production_yara.yar": "6dae2485444661e6b70447c189e2bd0a0f8d5b16145e7f61d2af8ae587775f2e"
+    "production_clamav.hsb": "359f66533294cedf1bb2a1aa3282b19c6f080983a1f47f1e84b960f11472479d",
+    "production_yara.yar": "3bb302268b144d956f7564909ae5354c8d73e6159a27528caedc87677fe45628"
   }
 }

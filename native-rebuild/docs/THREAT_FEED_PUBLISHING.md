@@ -50,7 +50,7 @@ python3 tools/signed_feed.py verify --zip signatures.zip \
   --public-key "$HOME/kanaf-publisher/publisher-public.pem"
 ```
 
-The export checks the committed provenance and prepares the 177 currently
+The export checks the committed provenance and prepares the 182 currently
 bundled Android fingerprints. Publish the signed ZIP and retain the ESET
 BSD-2-Clause notices. The ZIP contains data and signature proof only.
 

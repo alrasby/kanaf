@@ -1970,3 +1970,53 @@ rule Kanaf_Android_Exact_176 {
  condition:
   hash.sha256(0, filesize) == "ff60dfe9aa3bbda4049d1c14f732f19b90d2ac547aae98fff5dc159213286e83"
 }
+
+rule Kanaf_Android_Exact_177 {
+ meta:
+  author = "ESET Research; Kanaf format conversion"
+  license = "BSD-2-Clause"
+  description = "Android.PwaBankingPhishing; exact file only"
+  source = "https://github.com/eset/malware-ioc/blob/b32ec0c4fba9c45421d72749fe09ae8b703d318f/pwa_phishing/samples.sha256"
+ condition:
+  hash.sha256(0, filesize) == "05efe54141cf1f738dd4ef1c18b60f53044495bbb6d3d0273d74a05c20abfd6b"
+}
+
+rule Kanaf_Android_Exact_178 {
+ meta:
+  author = "ESET Research; Kanaf format conversion"
+  license = "BSD-2-Clause"
+  description = "Android.TzRAT; exact file only"
+  source = "https://github.com/eset/malware-ioc/blob/b32ec0c4fba9c45421d72749fe09ae8b703d318f/tzrat/samples.sha256"
+ condition:
+  hash.sha256(0, filesize) == "405e5db480051b5ec14886d8089bf47577a4e0e2be21119eef2eefd8ab4b1f74"
+}
+
+rule Kanaf_Android_Exact_179 {
+ meta:
+  author = "ESET Research; Kanaf format conversion"
+  license = "BSD-2-Clause"
+  description = "Android.TzRAT; exact file only"
+  source = "https://github.com/eset/malware-ioc/blob/b32ec0c4fba9c45421d72749fe09ae8b703d318f/tzrat/samples.sha256"
+ condition:
+  hash.sha256(0, filesize) == "6e7c435eb3a492dc11fce7660b8c833a5cb27f3d7f394ee39e1c2bd5194011d9"
+}
+
+rule Kanaf_Android_Exact_180 {
+ meta:
+  author = "ESET Research; Kanaf format conversion"
+  license = "BSD-2-Clause"
+  description = "Android.PwaBankingPhishing; exact file only"
+  source = "https://github.com/eset/malware-ioc/blob/b32ec0c4fba9c45421d72749fe09ae8b703d318f/pwa_phishing/samples.sha256"
+ condition:
+  hash.sha256(0, filesize) == "82987a03968081b852bd6e21f185d5a999f3910048a02d7e86567465022f1a5e"
+}
+
+rule Kanaf_Android_Exact_181 {
+ meta:
+  author = "ESET Research; Kanaf format conversion"
+  license = "BSD-2-Clause"
+  description = "Android.EvilVideoCampaign; exact file only"
+  source = "https://github.com/eset/malware-ioc/blob/b32ec0c4fba9c45421d72749fe09ae8b703d318f/evilvideo/samples.sha256"
+ condition:
+  hash.sha256(0, filesize) == "ef5b77c003be850406ff8a18a35eb094632dcdc8f6112efcde036e3c454dde0c"
+}
