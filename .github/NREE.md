@@ -15,3 +15,7 @@ Owner-approved engineering standard (2026-12-22).
 ## Project-specific phase 1
 
 Scheduled/manual regional-domain feed uses serialized publishing with cancel-in-progress false. Preserve that publisher and its security/source checks; no PR duplication found. Do not cancel publication or change schedule, DNS data coverage or credentials. Next: review discovery/publish artifact reuse and independent Android verification when introduced.
+
+## Phase 3 — reviewed measurement proposal
+
+See [phase 3 policy and offline evidence](NREE-phase3.md). This advisory proposal preserves all existing workflow, security, signing, upgrade and release gates; no workflow dispatch or merge is authorized by the measurement.
