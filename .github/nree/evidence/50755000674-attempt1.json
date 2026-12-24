@@ -1,0 +1,61 @@
+{
+  "expected": {
+    "repository": "alrasby/kanaf",
+    "id": 50755000674,
+    "run_attempt": 1,
+    "workflow_id": 439298266,
+    "head_sha": "409446c7777d1f4449d80385eafe20d139b80b8c",
+    "event": "schedule",
+    "scope": "Kanaf scheduled regional feed pre-PR6 discovery and signed publication",
+    "required_jobs": [
+      "discover",
+      "publish"
+    ],
+    "extra_required_jobs": []
+  },
+  "run": {
+    "id": 50755000674,
+    "run_attempt": 1,
+    "workflow_id": 439298266,
+    "head_sha": "409446c7777d1f4449d80385eafe20d139b80b8c",
+    "event": "schedule",
+    "repository": {
+      "full_name": "alrasby/kanaf"
+    },
+    "status": "completed",
+    "conclusion": "success"
+  },
+  "jobs": {
+    "total_count": 2,
+    "jobs": [
+      {
+        "id": 156620402732,
+        "name": "discover",
+        "head_sha": "409446c7777d1f4449d80385eafe20d139b80b8c",
+        "run_id": 50755000674,
+        "run_attempt": 1,
+        "status": "completed",
+        "conclusion": "success",
+        "labels": [
+          "ubuntu-24.04"
+        ],
+        "started_at": "2026-12-21T07:53:01Z",
+        "completed_at": "2026-12-21T07:53:13Z"
+      },
+      {
+        "id": 156620510179,
+        "name": "publish",
+        "head_sha": "409446c7777d1f4449d80385eafe20d139b80b8c",
+        "run_id": 50755000674,
+        "run_attempt": 1,
+        "status": "completed",
+        "conclusion": "success",
+        "labels": [
+          "ubuntu-24.04"
+        ],
+        "started_at": "2026-12-21T07:53:17Z",
+        "completed_at": "2026-12-21T07:53:26Z"
+      }
+    ]
+  }
+}
